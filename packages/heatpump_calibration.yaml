@@ -1,0 +1,143 @@
+# ===================================================================
+# Heat pump probe / flow CALIBRATION LAYER (Home Assistant package)
+# ===================================================================
+# Shared correction layer read by BOTH heat-pump-anti-cycling and
+# heat-pump-foresight, so neither app implements its own correction.
+# Method and evidence: docs/calibration.md.
+#
+# Raw sources (defined in template.yaml, unchanged by this package):
+#   sensor.flow_rate   L/min   <- althermasensors 'Flow sensor (l/min)'
+#   sensor.flow_temp   C       <- althermasensors 'Outlet PHE(R1T)'
+#   sensor.return_temp C       <- althermasensors 'Inlet temperature(R4T)'
+#   sensor.power_consumption kW (electrical)
+#   sensor.althermasensors     (attribute 'Defrost Operation')
+#
+# Conventions
+#   corrected_flow_rate = raw * gain
+#   corrected_temp      = raw - offset   (offset = amount the probe reads HIGH)
+#   Defaults (gain 1.0, offsets 0) make every corrected sensor equal to
+#   its raw twin, so installing this package changes no numbers by itself.
+#
+# Heat output reproduces sensor.heat_output (flow>0.5 L/min, not defrosting,
+# floored at 0) using Q[kW] = flow[L/min]/60 * 4.18 * (T_flow - T_return).
+
+input_number:
+  heatpump_flow_rate_gain:
+    name: "Heat pump flow rate gain"
+    # Multiplier on sensor.flow_rate. 1.0 = no correction.
+    # Evidence: heat meter / ESPAltherma = 1.212 (see README, calibration.md).
+    min: 0.5
+    max: 1.5
+    step: 0.001
+    initial: 1.0
+    mode: box
+    icon: mdi:water-percent
+  heatpump_flow_temp_offset:
+    name: "Heat pump flow temp offset"
+    # K the flow probe reads high (corrected = raw - offset).
+    min: -2
+    max: 2
+    step: 0.01
+    initial: 0
+    unit_of_measurement: "K"
+    mode: box
+    icon: mdi:thermometer-minus
+  heatpump_return_temp_offset:
+    name: "Heat pump return temp offset"
+    min: -2
+    max: 2
+    step: 0.01
+    initial: 0
+    unit_of_measurement: "K"
+    mode: box
+    icon: mdi:thermometer-minus
+
+template:
+  - sensor:
+      - name: "Flow Rate Corrected"
+        unique_id: "flow_rate_corrected"
+        icon: mdi:water-pump
+        state_class: measurement
+        unit_of_measurement: "L/min"
+        state: >
+          {{ (states('sensor.flow_rate') | float(0)
+              * states('input_number.heatpump_flow_rate_gain') | float(1)) | round(2) }}
+        availability: >
+          {{ has_value('sensor.flow_rate') and has_value('input_number.heatpump_flow_rate_gain') }}
+
+      - name: "Flow Temp Corrected"
+        unique_id: "flow_temp_corrected"
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°C"
+        state: >
+          {{ (states('sensor.flow_temp') | float(0)
+              - states('input_number.heatpump_flow_temp_offset') | float(0)) | round(2) }}
+        availability: >
+          {{ has_value('sensor.flow_temp') and has_value('input_number.heatpump_flow_temp_offset') }}
+
+      - name: "Return Temp Corrected"
+        unique_id: "return_temp_corrected"
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°C"
+        state: >
+          {{ (states('sensor.return_temp') | float(0)
+              - states('input_number.heatpump_return_temp_offset') | float(0)) | round(2) }}
+        availability: >
+          {{ has_value('sensor.return_temp') and has_value('input_number.heatpump_return_temp_offset') }}
+
+      - name: "Delta T Corrected"
+        unique_id: "delta_t_corrected"
+        icon: mdi:delta
+        state_class: measurement
+        unit_of_measurement: "K"
+        state: >
+          {{ (states('sensor.flow_temp_corrected') | float(0)
+              - states('sensor.return_temp_corrected') | float(0)) | round(2) }}
+        availability: >
+          {{ has_value('sensor.flow_temp_corrected') and has_value('sensor.return_temp_corrected') }}
+
+      - name: "Heat Output Corrected"
+        unique_id: "heat_output_corrected"
+        icon: mdi:fire
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: "kW"
+        state: >
+          {% set flow = states('sensor.flow_rate_corrected') | float(0) %}
+          {% set dt = states('sensor.delta_t_corrected') | float(0) %}
+          {% set defrost = is_state_attr('sensor.althermasensors', 'Defrost Operation', 'ON') %}
+          {% if flow > 0.5 and not defrost %}
+            {{ [flow / 60 * 4.18 * dt, 0] | max | round(2) }}
+          {% else %}
+            0.0
+          {% endif %}
+        availability: >
+          {{ has_value('sensor.flow_rate_corrected') and has_value('sensor.delta_t_corrected') and has_value('sensor.althermasensors') }}
+
+      - name: "Heat Output Corrected Watts"
+        unique_id: "heat_output_corrected_watts"
+        icon: mdi:fire
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: "W"
+        state: >
+          {{ (states('sensor.heat_output_corrected') | float(0) * 1000) | round(0) }}
+        availability: >
+          {{ has_value('sensor.heat_output_corrected') }}
+
+      - name: "COP Corrected"
+        unique_id: "cop_corrected"
+        icon: mdi:gauge
+        state_class: measurement
+        state: >
+          {% set heat = states('sensor.heat_output_corrected') | float(0) %}
+          {% set power = states('sensor.power_consumption') | float(0) %}
+          {% if power > 0.1 and heat > 0.1 %}
+            {{ [[heat / power, 0.5] | max, 8.0] | min | round(2) }}
+          {% else %}
+            0.0
+          {% endif %}
+        availability: >
+          {{ has_value('sensor.heat_output_corrected') and has_value('sensor.power_consumption') }}

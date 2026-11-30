@@ -51,6 +51,40 @@ emoncms, so a correction has to live in Home Assistant as a small template
 layer that **both** apps consume. See [docs/calibration.md](docs/calibration.md)
 for the method and the measured differential bias.
 
+### Installing the calibration package
+
+[`packages/heatpump_calibration.yaml`](packages/heatpump_calibration.yaml) adds
+three `input_number` helpers and corrected template sensors. It reads the
+existing `sensor.flow_rate`, `sensor.flow_temp`, `sensor.return_temp`,
+`sensor.power_consumption` and `sensor.althermasensors`.
+
+1. Enable packages in `configuration.yaml` if not already:
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
+2. Copy the file to `<config>/packages/`, check configuration, restart HA.
+3. Point both apps at the corrected entities: `sensor.flow_rate_corrected`,
+   `sensor.flow_temp_corrected`, `sensor.return_temp_corrected`,
+   `sensor.delta_t_corrected`, `sensor.heat_output_corrected` (kW),
+   `sensor.heat_output_corrected_watts` and `sensor.cop_corrected`.
+
+Defaults are gain `1.0` and offsets `0`, so the corrected sensors initially
+equal the raw ones. Correction is `flow x gain` and `temp - offset`.
+
+**Choosing the gain** (`input_number.heatpump_flow_rate_gain`). Measured
+heat meter / ESPAltherma flow ratio is **1.212** (R2 0.971, pure gain), but
+which instrument is right is unresolved (heat meter ~70% likely). Leave `1.0`
+until decided. Then: if the heat meter is right, set `1.212`; if ESPAltherma
+is right, keep `1.0` (and the heat meter's configured bore is the thing to fix,
+cf. (22/20)^2 = 1.21). Decide via, in order, the heat meter's configured pipe
+bore / K-factor, a clamp-on ultrasonic meter, then the DHW tank energy balance
+(see docs/calibration.md). Temperature offsets stay `0` unless an IR/steady
+circulating test shows otherwise (measured differential is only +0.10 K).
+
+Validate the template math offline: `python3 tests/test_calibration_templates.py`
+(needs `jinja2`, `pyyaml`).
+
 ## Documents
 
 - **[docs/plan.md](docs/plan.md)** — the full design: model, controller, objective, phasing, risks.
