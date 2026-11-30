@@ -16,7 +16,7 @@ def mk(n=48, to=8.0, price=None, pv=0.0, ti0=20.8, tank0=45.0, solar=0.0, wind=0
 
 
 def test_free_decay_time_constant():
-    p = Params(c_kwh_per_k=6.5, ua_w_per_k=97.0, q_int_w=0.0)
+    p = Params(two_node=False, c_kwh_per_k=6.5, ua_w_per_k=97.0, q_int_w=0.0)
     n = 134  # 67 h
     inp = mk(n=n, to=0.0, ti0=20.0)
     r = core.simulate(p, inp, [0.0] * n, dhw_starts=())
@@ -28,7 +28,7 @@ def test_free_decay_time_constant():
 
 
 def test_steady_state_energy_balance():
-    p = Params(q_min_kw=0.0)
+    p = Params(two_node=False, q_min_kw=0.0)
     inp = mk(n=48, to=5.0, ti0=20.8)
     r = core.simulate(p, inp, [20.8] * 48, dhw_starts=())
     q_kwh = sum(q * 0.5 for q in r.q_space_kw)
@@ -164,3 +164,53 @@ def test_accuracy_tracker():
     assert s["n_6h"] == 0 and s["rmse_6h"] is None
 
 
+
+
+# ---------------------------------------------------------------- two-node building model
+def _euler_two_node(p, ta, tm, q_eff, to, hours, n=20000):
+    h = hours / n
+    for _ in range(n):
+        dta = (q_eff + (tm - ta) / p.r_am_k_per_kw - (ta - to) / p.r_ao_k_per_kw) / p.ca_kwh_per_k
+        dtm = ((ta - tm) / p.r_am_k_per_kw - (tm - to) / p.r_mo_k_per_kw) / p.cm_kwh_per_k
+        ta, tm = ta + h * dta, tm + h * dtm
+    return ta, tm
+
+
+def test_two_node_discretisation_matches_fine_euler():
+    p = Params()
+    E, Bd = core._disc_for(p, 0.5)
+    for ta, tm, q, to in ((20.0, 19.0, 3.0, 5.0), (21.5, 20.5, 0.0, 12.0), (18.0, 19.5, 6.0, -2.0)):
+        ea, em = _euler_two_node(p, ta, tm, q, to, 0.5)
+        ua = E[0][0] * ta + E[0][1] * tm + Bd[0][0] * q + Bd[0][1] * to
+        um = E[1][0] * ta + E[1][1] * tm + Bd[1][0] * q + Bd[1][1] * to
+        assert abs(ua - ea) < 1e-3 and abs(um - em) < 1e-3
+
+
+def test_two_node_fast_and_slow_time_constants():
+    """Switch the heat off: the air node drops quickly (about an hour or two), then creeps."""
+    p = Params(k_solar_2n_w=0.0, q_bias_2n_w=0.0)
+    inp = mk(n=96, to=5.0, ti0=21.0)
+    traj = core.rollout_with_heat(p, inp, [0.0] * 96)
+    assert traj[1] < 21.0 - 0.25          # first hour: already falling about a third of a kelvin
+    assert 15.0 < traj[-1] < 19.0         # 48 h later: still well above the outdoors (5 C)
+    drop_day1 = 21.0 - traj[47]
+    drop_day2 = traj[47] - traj[95]
+    assert drop_day2 < drop_day1          # decelerating as the fast node catches up with the mass
+
+
+def test_mass_tracking_reaches_equilibrium_and_responds():
+    p = Params()
+    ta = [20.0] * 400
+    to = [10.0] * 400
+    tm = core.track_mass(p, ta, to, 0.5, tm0=20.0)
+    assert tm[0] == 20.0 and tm[-1] < tm[0]
+    assert abs(tm[-1] - core.mass_steady(p, 20.0, 10.0)) < 0.6 * abs(tm[0] - core.mass_steady(p, 20.0, 10.0)) + 0.1
+    assert core.mass_steady(p, 20.0, 10.0) < 20.0
+    assert core.advance_mass(p, 18.0, 20.0, 20.0, 10.0, 10.0, 0.5) > 18.0    # warm air heats the cold mass
+
+
+def test_two_node_planner_runs_and_respects_setpoint_floor():
+    p = Params()
+    inp = mk(n=48, to=5.0, ti0=20.0)
+    r = core.simulate(p, inp, [20.8] * 48, dhw_starts=())
+    assert min(r.ti) > 19.5 and r.energy_kwh > 0

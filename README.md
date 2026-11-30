@@ -29,6 +29,26 @@ unit's own heat meter, which is **not independently verified** — see
 [anti-cycling REVIEW.md finding 15](https://github.com/swalsh11/heat-pump-anti-cycling/blob/main/REVIEW.md).
 Phase 0 below resolves it before the model is trusted.
 
+## The house model
+
+Foresight models the house with two thermal nodes instead of one: a fast AIR node (the room sensor, the radiators
+and furnishings; time constant about 1 to 2 hours) and a slow FABRIC node (days). The one-node model it used first
+had a single 67 hour time constant, which cannot explain why a setpoint change moves the room within hours, and it
+forecast worse than "hold the current temperature" beyond a few hours. `tools/fit_2r2c.py` fits the two-node model
+from your own history and validates it by leaving one period out. On the reference house (January cold spell, April,
+November), held-out forecast error against holding the temperature:
+
+| Lead | two-node | one-node | hold current temperature |
+|---|---|---|---|
+| 3 h | 0.5 K | 1.0 K | 0.7 K |
+| 6 h | 0.6 K | 1.2 K | 0.9 K |
+| 12 h | 0.6 K | 1.4 K | 0.9 K |
+| 24 h | 0.7 K | 2.0 K | 0.5 K |
+
+It beats holding the temperature out to about 12 hours and is about level at 24 h. The fabric temperature is not
+measured; the integration tracks it from the room and outdoor history and shows it as `fabric_temp` on the status
+sensor. The slow time constant is poorly identified (150 to 300 h) and should not be relied on.
+
 ## Prices
 
 Under **Configure > Electricity rates** type the price you effectively pay, in c/kWh including VAT and any discount, for

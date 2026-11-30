@@ -19,7 +19,7 @@ from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDO
                     CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
                     STEP_MIN, TARIFF_MANUAL)
 from . import schedule as sched
-from .gather import build_inputs, manual_tariff
+from .gather import _f as _num, build_inputs, manual_tariff
 from .tariff_compare import compare
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,6 +40,9 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         self.learner = sched.ScheduleLearner()
         self._store = Store(hass, 1, "heat_pump_foresight_schedule")
         self._sched_loaded = False
+        self._mass_store = Store(hass, 1, "heat_pump_foresight_mass")
+        self.tm: float | None = None            # fabric (mass) node temperature estimate
+        self._mass_prev: tuple | None = None    # (ta, to, utc timestamp) at the last update
 
     def _setpoint(self):
         ent = self.cfg.get(CONF_SETPOINT)
@@ -106,6 +109,69 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             return None, "flat (no schedule learned yet)", attrs
         return base, ("typed" if typed else f"learned ({self.learner.n_obs} obs)"), attrs
 
+    async def _history_series(self, entity: str, days: int = 14):
+        """Recorder history of a numeric entity as a 30 minute hold-last grid [(time, value)]; [] on failure."""
+        try:
+            from homeassistant.components.recorder import get_instance, history
+            end = dt_util.utcnow()
+            start = end - timedelta(days=days)
+
+            def job():
+                return history.get_significant_states(self.hass, start, end, [entity], include_start_time_state=True,
+                                                      significant_changes_only=False, minimal_response=False,
+                                                      no_attributes=True).get(entity, [])
+
+            states = await get_instance(self.hass).async_add_executor_job(job)
+            pts = []
+            for st in states:
+                try:
+                    pts.append((st.last_updated if hasattr(st, "last_updated") and st.last_updated else
+                                dt_util.parse_datetime(st["last_changed"]), float(st.state if hasattr(st, "state") else st["state"])))
+                except (TypeError, ValueError, KeyError):
+                    pass
+            return sched.grid_from_states(pts, start, end)
+        except Exception as ex:  # noqa: BLE001
+            _LOGGER.warning("history for %s unavailable: %s", entity, ex)
+            return []
+
+    async def _update_mass(self, now, ta, to) -> None:
+        """Keep the fabric-node temperature estimate current from the air and outdoor readings."""
+        if ta is None or to is None:
+            return
+        ts = now.timestamp()
+        if self.tm is None:
+            saved = await self._mass_store.async_load()
+            if saved and ts - saved.get("ts", 0) < 6 * 3600:
+                self.tm, self._mass_prev = saved["tm"], (saved["ta"], saved["to"], saved["ts"])
+            else:
+                a_grid = await self._history_series(self.cfg[CONF_INDOOR])
+                o_grid = await self._history_series(self.cfg[CONF_OUTDOOR])
+                n = min(len(a_grid), len(o_grid))
+                if n >= 48:
+                    a_v = [v for _, v in a_grid[:n]]
+                    o_v = [v for _, v in o_grid[:n]]
+                    first_a = next((v for v in a_v if v is not None), ta)
+                    first_o = next((v for v in o_v if v is not None), to)
+                    la, lo = first_a, first_o
+                    for i in range(n):
+                        la = a_v[i] if a_v[i] is not None else la
+                        lo = o_v[i] if o_v[i] is not None else lo
+                        a_v[i], o_v[i] = la, lo
+                    self.tm = core.track_mass(self.params, a_v, o_v, STEP_MIN / 60.0)[-1]
+                    _LOGGER.info("fabric temperature bootstrapped from %d history slots: %.2f C", n, self.tm)
+                else:
+                    self.tm = core.mass_steady(self.params, ta, to)
+                self._mass_prev = (ta, to, ts)
+        else:
+            pa, po, pt = self._mass_prev
+            dt_h = (ts - pt) / 3600.0
+            if 0 < dt_h <= 3.0:
+                self.tm = core.advance_mass(self.params, self.tm, pa, ta, po, to, dt_h)
+            elif dt_h > 3.0:      # long gap: fall back to the equilibrium guess
+                self.tm = core.mass_steady(self.params, ta, to)
+            self._mass_prev = (ta, to, ts)
+        await self._mass_store.async_save({"tm": self.tm, "ta": ta, "to": to, "ts": ts})
+
     @callback
     def _retry(self, _now) -> None:
         self.hass.async_create_task(self.async_request_refresh())
@@ -142,13 +208,14 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         if mode != "price_series":            # "manual" (and any older value) = typed effective prices
             tariff, exp = manual_tariff(self.cfg)
         self.params = replace(core.Params(), **({"export_c_per_kwh": exp} if exp is not None else {}))
+        await self._update_mass(now, _num(self._state(CONF_INDOOR)), _num(self._state(CONF_OUTDOOR)))
         inp, issues = build_inputs(
             now, STEP_MIN, HORIZON_SLOTS,
             self.cfg.get(CONF_LAT) or self.hass.config.latitude,
             self.cfg.get(CONF_LON) or self.hass.config.longitude,
             forecast, series,
             self._state(CONF_INDOOR), self._state(CONF_OUTDOOR), self._state(CONF_TANK),
-            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), tariff, sp_base)
+            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), tariff, sp_base, self.tm)
         if inp is None:
             # Inputs are often not ready right after a restart: retry in a minute, not in 30.
             async_call_later(self.hass, 60, self._retry)
@@ -194,7 +261,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "baseline_cost_c": round(pl.baseline.cost_c, 1), "plan_starts": sim.starts,
                 "baseline_starts": pl.baseline.starts, "plan_kwh": round(sim.energy_kwh, 2),
                 "baseline_kwh": round(pl.baseline.energy_kwh, 2), "ti_now": inp.ti0,
-                "tank_now": inp.tank0, "tariff": "manual" if tariff else "price_series",
+                "tank_now": inp.tank0, "fabric_temp": round(self.tm, 2) if self.tm is not None else None, "tariff": "manual" if tariff else "price_series",
                 "price_now_c": round(inp.price_c[0], 2), "export_c": round(self.params.export_c_per_kwh, 2), "calibration": "calibrated" if calibrated else "raw",
                 "updated": now.isoformat()},
         }

@@ -7,7 +7,16 @@ uses.
 
 Model (single zone, 1R1C, plan section 3)::
 
-    C dTi/dt = Q_heat - (UA + k_wind v)(Ti - To) + k_solar S + Q_int
+    C dTi/dt = Q_heat - (UA + k_wind v)(Ti - To) + k_solar S + Q_int      (legacy one-node model)
+
+Default building model (``Params.two_node``): two nodes, an AIR node Ta (what the room sensor reads, with
+the radiators and furnishings, time constant ~1-2 h) and a slow fabric MASS node Tm (days)::
+
+    Ca dTa/dt = Q + (Tm - Ta)/Ram - (Ta - To)/Rao + k_solar S + q_bias
+    Cm dTm/dt = (Ta - Tm)/Ram - (Tm - To)/Rmo
+
+fitted by tools/fit_2r2c.py. Tm is not measured: the app tracks it from the room and outdoor history
+(``advance_mass``) and passes it in as ``Inputs.tm0``.
 
 Plant: the heat pump delivers whatever the (idealised) room thermostat asks
 for, but cannot modulate below ``q_min_kw``. Demand below that is served by
@@ -20,6 +29,7 @@ All units: kW / kWh / K / hours / cents per kWh. Slots are ``step_min`` long.
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -42,6 +52,15 @@ class Params:
     k_wind_w_per_k_per_ms: float = 0.0     # to fit; 0 until residuals demand it
     k_solar_w: float = 0.0                 # W of gain at solar index 1.0 (to fit)
     q_int_w: float = 0.0                   # internal gains (to fit)
+    # --- two-node building model (fitted on Jan, Apr and Nov data, leave-one-period-out validated) ---
+    two_node: bool = True
+    ca_kwh_per_k: float = 3.31             # air + radiators + furnishings: fast node
+    cm_kwh_per_k: float = 15.0             # fabric: slow node (poorly identified, capped)
+    r_am_k_per_kw: float = 0.46            # air <-> mass
+    r_ao_k_per_kw: float = 54.0            # air -> outdoors (ventilation, glazing)
+    r_mo_k_per_kw: float = 13.1            # mass -> outdoors
+    k_solar_2n_w: float = 3240.0           # W of gain per unit solar index
+    q_bias_2n_w: float = -680.0            # constant offset: absorbs heat-meter scale and night losses
     # --- plant ---
     q_min_kw: float = 1.8                  # ASSUMPTION: turndown floor of the 6 kW unit
     q_max_kw: float = 6.0
@@ -103,6 +122,8 @@ class Inputs:
     # comfort band, the baseline run and the planner's +-K moves are all taken around it. None = flat
     # Params.comfort_target_c.
     setpoint_base: Optional[List[float]] = None
+    # Fabric (mass) node temperature for the two-node model. None = steady-state guess from ti0 and t_out[0].
+    tm0: Optional[float] = None
 
     @property
     def n(self) -> int:
@@ -221,6 +242,66 @@ def _local_hour(start: datetime, k: int, step_min: int, tz=_DUBLIN) -> int:
     return (start + timedelta(minutes=step_min * k)).astimezone(tz).hour
 
 
+
+# --------------------------------------------------------------------------
+# Two-node building model helpers (pure python 2x2 linear algebra, no numpy)
+# --------------------------------------------------------------------------
+@lru_cache(maxsize=64)
+def _disc2(ca: float, cm: float, ram: float, rao: float, rmo: float, dt_h: float):
+    """Exact zero-order-hold discretisation of the two-node model.
+
+    Returns (E, Bd) with x[k+1] = E x[k] + Bd [Q_eff, To], x = [Ta, Tm], Q_eff in kW."""
+    a11, a12 = -(1 / ram + 1 / rao) / ca, (1 / ram) / ca
+    a21, a22 = (1 / ram) / cm, -(1 / ram + 1 / rmo) / cm
+    tr, det = a11 + a22, a11 * a22 - a12 * a21
+    disc = max(0.0, tr * tr / 4 - det)
+    l1, l2 = tr / 2 + math.sqrt(disc), tr / 2 - math.sqrt(disc)
+    e1, e2 = math.exp(l1 * dt_h), math.exp(l2 * dt_h)
+    if abs(l1 - l2) < 1e-12:
+        E = [[e1 * (1 + (a11 - l1) * dt_h), e1 * a12 * dt_h], [e1 * a21 * dt_h, e1 * (1 + (a22 - l1) * dt_h)]]
+    else:
+        d = l1 - l2
+        E = [[(e1 * (a11 - l2) - e2 * (a11 - l1)) / d, (e1 * a12 - e2 * a12) / d],
+             [(e1 * a21 - e2 * a21) / d, (e1 * (a22 - l2) - e2 * (a22 - l1)) / d]]
+    # Bd = A^-1 (E - I) B, B = [[1/ca, 1/(rao ca)], [0, 1/(rmo cm)]]
+    m = [[E[0][0] - 1, E[0][1]], [E[1][0], E[1][1] - 1]]
+    inv = [[a22 / det, -a12 / det], [-a21 / det, a11 / det]]
+    ai_m = [[inv[0][0] * m[0][0] + inv[0][1] * m[1][0], inv[0][0] * m[0][1] + inv[0][1] * m[1][1]],
+            [inv[1][0] * m[0][0] + inv[1][1] * m[1][0], inv[1][0] * m[0][1] + inv[1][1] * m[1][1]]]
+    b = [[1 / ca, 1 / (rao * ca)], [0.0, 1 / (rmo * cm)]]
+    Bd = [[ai_m[0][0] * b[0][0] + ai_m[0][1] * b[1][0], ai_m[0][0] * b[0][1] + ai_m[0][1] * b[1][1]],
+          [ai_m[1][0] * b[0][0] + ai_m[1][1] * b[1][0], ai_m[1][0] * b[0][1] + ai_m[1][1] * b[1][1]]]
+    return E, Bd
+
+
+def _disc_for(p: "Params", dt_h: float):
+    return _disc2(p.ca_kwh_per_k, p.cm_kwh_per_k, p.r_am_k_per_kw, p.r_ao_k_per_kw, p.r_mo_k_per_kw, dt_h)
+
+
+def mass_steady(p: "Params", ta: float, to: float) -> float:
+    """Mass-node temperature if the fabric were in equilibrium with the air and the outdoors."""
+    return (ta / p.r_am_k_per_kw + to / p.r_mo_k_per_kw) / (1 / p.r_am_k_per_kw + 1 / p.r_mo_k_per_kw)
+
+
+def advance_mass(p: "Params", tm: float, ta_a: float, ta_b: float, to_a: float, to_b: float, dt_h: float) -> float:
+    """Advance the mass temperature over dt_h hours given the measured air and outdoor temperatures at both
+    ends (inputs held at their mean). The mass equation does not involve the heat input, so Tm can be
+    tracked from temperature readings alone."""
+    a = (1 / p.r_am_k_per_kw + 1 / p.r_mo_k_per_kw) / p.cm_kwh_per_k
+    b = ((ta_a + ta_b) / 2 / p.r_am_k_per_kw + (to_a + to_b) / 2 / p.r_mo_k_per_kw) / p.cm_kwh_per_k
+    e = math.exp(-a * dt_h)
+    return tm * e + (b / a) * (1 - e)
+
+
+def track_mass(p: "Params", ta: Sequence[float], to: Sequence[float], dt_h: float,
+               tm0: Optional[float] = None) -> List[float]:
+    """Mass temperature series from equally spaced air and outdoor temperature series."""
+    tm = [mass_steady(p, ta[0], to[0]) if tm0 is None else tm0]
+    for i in range(len(ta) - 1):
+        tm.append(advance_mass(p, tm[-1], ta[i], ta[i + 1], to[i], to[i + 1], dt_h))
+    return tm
+
+
 def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
              dhw_starts: Optional[Sequence[int]] = None,
              prev_setpoint: Optional[float] = None) -> SimResult:
@@ -235,10 +316,18 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
     charging, charge_len = False, 0
     prev_sp = prev_setpoint if prev_setpoint is not None else setpoints[0]
     cop_ref_sum = 0.0
+    two = p.two_node
+    if two:
+        E2, Bd2 = _disc_for(p, dt)
+        tm = inp.tm0 if inp.tm0 is not None else mass_steady(p, ti, inp.t_out[0])
+        tm_start = tm
     for k in range(n):
         to = inp.t_out[k]
         loss_kw_per_k = (p.ua_w_per_k + p.k_wind_w_per_k_per_ms * inp.wind_ms[k]) / 1000.0
-        gain_kw = (p.k_solar_w * inp.solar_idx[k] + p.q_int_w) / 1000.0
+        if two:
+            gain_kw = (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w) / 1000.0
+        else:
+            gain_kw = (p.k_solar_w * inp.solar_idx[k] + p.q_int_w) / 1000.0
         hour = _local_hour(inp.start, k, inp.step_min)
         draw = p.dhw_draw_kwh_by_hour[hour] * dt
 
@@ -272,8 +361,12 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
         dsp = abs(setpoints[k] - prev_sp)
         prev_sp = setpoints[k]
         if q_dhw <= 1e-6:
-            q_req = (p.c_kwh_per_k * (setpoints[k] - ti) / dt
-                     + loss_kw_per_k * (ti - to) - gain_kw)
+            if two:
+                # heat needed so that the AIR node reaches the setpoint by the end of the slot
+                q_req = ((setpoints[k] - E2[0][0] * ti - E2[0][1] * tm - Bd2[0][1] * to) / Bd2[0][0]) - gain_kw
+            else:
+                q_req = (p.c_kwh_per_k * (setpoints[k] - ti) / dt
+                         + loss_kw_per_k * (ti - to) - gain_kw)
             if q_req >= 0.05:
                 if q_req < p.q_min_kw:
                     cyc = True
@@ -287,7 +380,12 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
                 e_sp = q_sp * dt / cop
                 cop_ref_sum += 1
         # ---- state update ----
-        ti = ti + dt / p.c_kwh_per_k * (q_sp - loss_kw_per_k * (ti - to) + gain_kw)
+        if two:
+            u0 = q_sp + gain_kw
+            ti, tm = (E2[0][0] * ti + E2[0][1] * tm + Bd2[0][0] * u0 + Bd2[0][1] * to,
+                      E2[1][0] * ti + E2[1][1] * tm + Bd2[1][0] * u0 + Bd2[1][1] * to)
+        else:
+            ti = ti + dt / p.c_kwh_per_k * (q_sp - loss_kw_per_k * (ti - to) + gain_kw)
 
         e = e_sp + e_dhw
         # cost with PV self-consumption: PV covers load first at export value
@@ -328,7 +426,10 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
     mean_price_sp = (sum(inp.price_space_c) / max(1, n)) if inp.price_space_c is not None else mean_price
     cop_typ = carnot_cop((inp.setpoint_base[-1] if inp.setpoint_base is not None else p.comfort_target_c) + 10, sum(inp.t_out) / n, p.eta_space, p)
     tgt_end = inp.setpoint_base[-1] if inp.setpoint_base is not None else p.comfort_target_c
-    res.terminal_c += (tgt_end - ti) * p.c_kwh_per_k * mean_price_sp / cop_typ
+    c_air = p.ca_kwh_per_k if two else p.c_kwh_per_k
+    res.terminal_c += (tgt_end - ti) * c_air * mean_price_sp / cop_typ
+    if two:   # stored heat in the fabric, relative to where it started
+        res.terminal_c += (tm_start - tm) * p.cm_kwh_per_k * mean_price_sp / cop_typ
     cop_t = carnot_cop(p.tank_set_c + p.dhw_hot_offset_k, sum(inp.t_out) / n, p.eta_dhw, p)
     res.terminal_c += (p.tank_set_c - tank) * p.tank_c_kwh_per_k * mean_price / cop_t
     return res
@@ -338,6 +439,15 @@ def rollout_with_heat(p: Params, inp: Inputs, q_space_kw: Sequence[float]) -> Li
     """Open-loop indoor-temp prediction given a known heat input per slot.
     Used to validate the building model on its own (no plant/thermostat model)."""
     dt, ti, out = inp.dt_h, inp.ti0, []
+    if p.two_node:
+        E, Bd = _disc_for(p, dt)
+        tm = inp.tm0 if inp.tm0 is not None else mass_steady(p, ti, inp.t_out[0])
+        for k in range(inp.n):
+            u0 = q_space_kw[k] + (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w) / 1000.0
+            ti, tm = (E[0][0] * ti + E[0][1] * tm + Bd[0][0] * u0 + Bd[0][1] * inp.t_out[k],
+                      E[1][0] * ti + E[1][1] * tm + Bd[1][0] * u0 + Bd[1][1] * inp.t_out[k])
+            out.append(ti)
+        return out
     for k in range(inp.n):
         loss = (p.ua_w_per_k + p.k_wind_w_per_k_per_ms * inp.wind_ms[k]) / 1000.0 * (ti - inp.t_out[k])
         gain = (p.k_solar_w * inp.solar_idx[k] + p.q_int_w) / 1000.0

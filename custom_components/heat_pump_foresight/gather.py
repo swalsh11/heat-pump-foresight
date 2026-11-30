@@ -37,7 +37,8 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
                  indoor: Any, outdoor: Any, tank: Any,
                  pv_today: Any, pv_tomorrow: Any,
                  tariff: Optional[Dict[str, Any]] = None,
-                 setpoint_base: Optional[List[float]] = None) -> Tuple[Optional[core.Inputs], List[str]]:
+                 setpoint_base: Optional[List[float]] = None,
+                 tm0: Optional[float] = None) -> Tuple[Optional[core.Inputs], List[str]]:
     """Return (Inputs or None, issues). None means indoor temperature unavailable."""
     start = now_utc.replace(minute=(now_utc.minute // step) * step, second=0, microsecond=0)
     starts = core.slot_starts(start, step, n)
@@ -89,7 +90,7 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
     if tank0 is None:
         tank0 = 42.0
         issues.append("tank temperature unavailable (assumed 42)")
-    return core.Inputs(start, step, t_out, wind, solar, pv, price, ti0, tank0, price_sp, setpoint_base), issues
+    return core.Inputs(start, step, t_out, wind, solar, pv, price, ti0, tank0, price_sp, setpoint_base, tm0), issues
 
 
 def series_price_c(starts: Sequence[datetime], step: int, series: Sequence[dict]) -> Tuple[Optional[List[float]], int]:
