@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -34,6 +34,10 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         self.tracker = core.AccuracyTracker(step_min=STEP_MIN)
         self.prev_setpoint: float | None = None
         self.log_path = hass.config.path(LOG_FILE)
+
+    @callback
+    def _retry(self, _now) -> None:
+        self.hass.async_create_task(self.async_request_refresh())
 
     def _state(self, key: str) -> Any:
         ent = self.cfg.get(key)
@@ -74,7 +78,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             issues.append("fixed tariff helpers unavailable; using price series")
         if inp is None:
             # Inputs are often not ready right after a restart: retry in a minute, not in 30.
-            async_call_later(self.hass, 60, lambda _now: self.hass.async_create_task(self.async_request_refresh()))
+            async_call_later(self.hass, 60, self._retry)
             return {"status": "degraded: " + "; ".join(issues), "attrs": {}}
         self.tracker.observe(now, inp.ti0)
         pl = await self.hass.async_add_executor_job(core.plan, self.params, inp, self.prev_setpoint)
