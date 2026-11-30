@@ -59,14 +59,14 @@ def test_fixed_tariff_matches_bill_bands():
     core = _load("hpf_core")
     # 2026-12-01 is winter: Dublin == UTC. Hours 00..23 local.
     starts = [datetime(2026, 12, 1, h, 0, tzinfo=timezone.utc) for h in range(24)]
-    p = g.fixed_price_c(starts, 0.3719, 0.3968, 0.1954, 24.0, 9.0)
-    assert round(p[3], 2) == 16.19    # night
-    assert round(p[12], 2) == 30.81   # day
-    assert round(p[17], 2) == 32.87   # peak
-    assert round(p[18], 2) == 32.87
-    assert round(p[19], 2) == 30.81   # peak ends 19:00
-    assert round(p[23], 2) == 16.19   # night starts 23:00
-    assert round(p[7], 2) == 16.19 and round(p[8], 2) == 30.81
+    p = g.fixed_price_c(starts, 0.30, 0.40, 0.20, 10.0, 9.0)
+    assert round(p[3], 2) == 19.62    # night
+    assert round(p[12], 2) == 29.43   # day
+    assert round(p[17], 2) == 39.24   # peak
+    assert round(p[18], 2) == 39.24
+    assert round(p[19], 2) == 29.43   # peak ends 19:00
+    assert round(p[23], 2) == 19.62   # night starts 23:00
+    assert round(p[7], 2) == 19.62 and round(p[8], 2) == 29.43
 
 
 def test_build_inputs_uses_fixed_tariff():
@@ -74,8 +74,8 @@ def test_build_inputs_uses_fixed_tariff():
     now = datetime(2026, 12, 1, 12, 5, tzinfo=timezone.utc)
     fc = _forecast(now)
     inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, fc, [], "20.5", "9", "40", None, None,
-                            fixed_tariff=(0.3719, 0.3968, 0.1954, 24.0, 9.0))
-    assert round(inp.price_c[0], 2) == 30.81
+                            fixed_tariff=(0.30, 0.40, 0.20, 10.0, 9.0))
+    assert round(inp.price_c[0], 2) == 29.43
 
 
 def _series(now, fn):
@@ -89,7 +89,7 @@ def test_dynamic_shadow_compare_and_missing():
     core = _load("hpf_core")
     now = datetime(2026, 12, 1, 12, 5, tzinfo=timezone.utc)
     inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, _forecast(now), [], "20.5", "9", "40", None, None,
-                            fixed_tariff=(0.3719, 0.3968, 0.1954, 24.0, 9.0))
+                            fixed_tariff=(0.30, 0.40, 0.20, 10.0, 9.0))
     p = core.Params()
     pl = core.plan(p, inp)
     cheap_night = _series(now, lambda h: 5.0 if (h >= 23 or h < 7) else 28.0)
@@ -97,3 +97,17 @@ def test_dynamic_shadow_compare_and_missing():
     assert r is not None and r["dynamic_avg_c"] < r["fixed_avg_c"]
     assert r["dynamic_objective_c"] <= r["switch_only_objective_c"] + 1e-6   # optimising can only help the objective
     assert tc.compare(p, inp, pl, []) is None                          # no series: no comparison
+
+
+def test_manual_rates_and_custom_windows():
+    g = _load("gather")
+    fixed, export = g.manual_tariff({"m_rate_day": 0.30, "m_rate_peak": 0.40, "m_rate_night": 0.20,
+                                     "m_discount_pct": 10, "m_vat_pct": 9, "m_export_eur": 0.12,
+                                     "m_night_start_h": 22, "m_night_end_h": 6,
+                                     "m_peak_start_h": 16, "m_peak_end_h": 20})
+    assert export == 0.12 and fixed[5] == (22, 6) and fixed[6] == (16, 20)
+    starts = [datetime(2026, 12, 1, h, 0, tzinfo=timezone.utc) for h in (5, 12, 16, 19, 22)]
+    p = g.fixed_price_c(starts, *fixed)
+    assert [round(x, 2) for x in p] == [19.62, 29.43, 39.24, 39.24, 19.62]
+    d, e = g.manual_tariff({})          # placeholders when nothing is set
+    assert d[0] == 0.30 and e == 0.15

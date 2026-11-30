@@ -18,6 +18,19 @@ CONF_VAT = "vat_entity"
 CONF_EXPORT = "export_rate_entity"
 TARIFF_FIXED = "fixed"
 TARIFF_SERIES = "price_series"
+TARIFF_MANUAL = "manual"
+
+# Manual rates (entered in Options > Electricity rates). Placeholders only: set your own.
+MANUAL_DEFAULTS = {
+    "m_rate_day": 0.30,      # EUR/kWh before discount and VAT
+    "m_rate_peak": 0.35,
+    "m_rate_night": 0.15,
+    "m_discount_pct": 0.0,
+    "m_vat_pct": 9.0,
+    "m_export_eur": 0.15,    # EUR/kWh paid for exported energy
+    "m_night_start_h": 23, "m_night_end_h": 8,
+    "m_peak_start_h": 17, "m_peak_end_h": 19,
+}
 CONF_LAT = "lat"
 CONF_LON = "lon"
 

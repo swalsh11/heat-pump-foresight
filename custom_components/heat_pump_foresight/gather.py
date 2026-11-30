@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import hpf_core as core
+from .const import MANUAL_DEFAULTS
 
 
 def _f(v: Any) -> Optional[float]:
@@ -25,18 +26,18 @@ def band(hour: int, night=(23, 8), peak=(17, 19)) -> str:
 
 
 def fixed_price_c(starts: Sequence[datetime], day_eur: float, peak_eur: float, night_eur: float,
-                  discount_pct: float, vat_pct: float) -> List[float]:
+                  discount_pct: float, vat_pct: float, night=(23, 8), peak=(17, 19)) -> List[float]:
     """Per-slot import price in c/kWh from the fixed bands: EUR/kWh x (1 - discount) x (1 + VAT) x 100."""
     k = (1 - discount_pct / 100.0) * (1 + vat_pct / 100.0) * 100.0
     rate = {"day": day_eur * k, "peak": peak_eur * k, "night": night_eur * k}
-    return [rate[band(s.astimezone(core._DUBLIN).hour)] for s in starts]
+    return [rate[band(s.astimezone(core._DUBLIN).hour, night, peak)] for s in starts]
 
 
 def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
                  forecast: Sequence[dict], price_series: Sequence[dict],
                  indoor: Any, outdoor: Any, tank: Any,
                  pv_today: Any, pv_tomorrow: Any,
-                 fixed_tariff: Optional[Tuple[float, float, float, float, float]] = None) -> Tuple[Optional[core.Inputs], List[str]]:
+                 fixed_tariff: Optional[Tuple] = None) -> Tuple[Optional[core.Inputs], List[str]]:
     """Return (Inputs or None, issues). None means indoor temperature unavailable."""
     start = now_utc.replace(minute=(now_utc.minute // step) * step, second=0, microsecond=0)
     starts = core.slot_starts(start, step, n)
@@ -97,3 +98,13 @@ def series_price_c(starts: Sequence[datetime], step: int, series: Sequence[dict]
     raw = core.resample_hourly(pts, starts, step, step_fn=True)
     missing = sum(v is None for v in raw)
     return core.fill_missing(raw, sum(v for v in raw if v is not None) / max(1, len(raw) - missing)), missing
+
+
+def manual_tariff(cfg: Dict[str, Any]) -> Tuple[Tuple, float]:
+    """Rates typed into Options > Electricity rates -> (fixed_tariff tuple, export EUR/kWh)."""
+    m = {**MANUAL_DEFAULTS, **{k: v for k, v in cfg.items() if k in MANUAL_DEFAULTS}}
+    fixed = (float(m["m_rate_day"]), float(m["m_rate_peak"]), float(m["m_rate_night"]),
+             float(m["m_discount_pct"]), float(m["m_vat_pct"]),
+             (int(m["m_night_start_h"]), int(m["m_night_end_h"])),
+             (int(m["m_peak_start_h"]), int(m["m_peak_end_h"])))
+    return fixed, float(m["m_export_eur"])

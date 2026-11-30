@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Heat Pump Foresight (shadow mode)",
-        "description": "Choose the sensors the planner reads. It never controls anything in this version.",
+        "description": "Choose the sensors the planner reads. It never controls anything in this version. Set your electricity rates afterwards in Configure.",
         "data": {
           "indoor_entity": "Indoor temperature sensor",
           "outdoor_entity": "Outdoor temperature sensor",
@@ -12,14 +12,7 @@
           "price_entity": "Electricity price series sensor (attribute: series)",
           "pv_today_entity": "PV forecast today (kWh)",
           "pv_tomorrow_entity": "PV forecast tomorrow (kWh)",
-          "flow_scale_entity": "Flow-rate calibration helper (optional)",
-          "tariff_mode": "Import price source",
-          "rate_day_entity": "Day rate helper (EUR/kWh, before discount and VAT)",
-          "rate_peak_entity": "Peak rate helper (EUR/kWh, 17:00-19:00)",
-          "rate_night_entity": "Night rate helper (EUR/kWh, 23:00-08:00)",
-          "discount_entity": "Unit-rate discount helper (%)",
-          "vat_entity": "VAT rate helper (%)",
-          "export_rate_entity": "Export rate helper (EUR/kWh)"
+          "flow_scale_entity": "Flow-rate calibration helper (optional)"
         }
       }
     },
@@ -31,6 +24,13 @@
     "step": {
       "init": {
         "title": "Heat Pump Foresight",
+        "menu_options": {
+          "sensors": "Sensors",
+          "rates": "Electricity rates"
+        }
+      },
+      "sensors": {
+        "title": "Sensors",
         "data": {
           "indoor_entity": "Indoor temperature sensor",
           "outdoor_entity": "Outdoor temperature sensor",
@@ -39,14 +39,30 @@
           "price_entity": "Electricity price series sensor (attribute: series)",
           "pv_today_entity": "PV forecast today (kWh)",
           "pv_tomorrow_entity": "PV forecast tomorrow (kWh)",
-          "flow_scale_entity": "Flow-rate calibration helper (optional)",
+          "flow_scale_entity": "Flow-rate calibration helper (optional)"
+        }
+      },
+      "rates": {
+        "title": "Electricity rates",
+        "description": "Prices the planner optimises against. Your bill is not changed by this. Hours are local time.",
+        "data": {
           "tariff_mode": "Import price source",
-          "rate_day_entity": "Day rate helper (EUR/kWh, before discount and VAT)",
-          "rate_peak_entity": "Peak rate helper (EUR/kWh, 17:00-19:00)",
-          "rate_night_entity": "Night rate helper (EUR/kWh, 23:00-08:00)",
-          "discount_entity": "Unit-rate discount helper (%)",
-          "vat_entity": "VAT rate helper (%)",
-          "export_rate_entity": "Export rate helper (EUR/kWh)"
+          "m_rate_day": "Day rate (EUR/kWh, before discount and VAT)",
+          "m_rate_peak": "Peak rate (EUR/kWh)",
+          "m_rate_night": "Night rate (EUR/kWh)",
+          "m_export_eur": "Export rate (EUR/kWh)",
+          "m_discount_pct": "Unit-rate discount (%)",
+          "m_vat_pct": "VAT (%)",
+          "m_night_start_h": "Night starts (hour, local)",
+          "m_night_end_h": "Night ends (hour, local)",
+          "m_peak_start_h": "Peak starts (hour, local)",
+          "m_peak_end_h": "Peak ends (hour, local)",
+          "rate_day_entity": "Day rate helper (used by 'Rates from helpers')",
+          "rate_peak_entity": "Peak rate helper",
+          "rate_night_entity": "Night rate helper",
+          "discount_entity": "Discount helper",
+          "vat_entity": "VAT helper",
+          "export_rate_entity": "Export rate helper"
         }
       }
     }
@@ -54,7 +70,8 @@
   "selector": {
     "tariff_mode": {
       "options": {
-        "fixed": "Fixed day/night/peak tariff (helpers below)",
+        "manual": "Enter rates here",
+        "fixed": "Rates from helper entities",
         "price_series": "Dynamic price series sensor"
       }
     }

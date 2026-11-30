@@ -14,10 +14,10 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from . import hpf_core as core
 from .const import (CONF_DISCOUNT, CONF_EXPORT, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_RATE_PEAK, CONF_TARIFF,
-                    CONF_VAT, TARIFF_FIXED, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE,
+                    CONF_VAT, TARIFF_FIXED, TARIFF_MANUAL, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE,
                     CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_TANK, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS,
                     LOG_FILE, STEP_MIN)
-from .gather import _f, build_inputs
+from .gather import _f, build_inputs, manual_tariff
 from .tariff_compare import compare
 
 _LOGGER = logging.getLogger(__name__)
@@ -62,11 +62,15 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         series = (price_state.attributes.get("series") if price_state else None) or []
         forecast = await self._forecast()
         fixed = None
-        if self.cfg.get(CONF_TARIFF) == TARIFF_FIXED:
+        exp = None
+        mode = self.cfg.get(CONF_TARIFF)
+        if mode == TARIFF_MANUAL:
+            fixed, exp = manual_tariff(self.cfg)
+        elif mode == TARIFF_FIXED:
             vals = [_f(self._state(k)) for k in (CONF_RATE_DAY, CONF_RATE_PEAK, CONF_RATE_NIGHT, CONF_DISCOUNT, CONF_VAT)]
             if None not in vals:
                 fixed = tuple(vals)
-        exp = _f(self._state(CONF_EXPORT))
+            exp = _f(self._state(CONF_EXPORT))
         self.params = replace(core.Params(), **({"export_c_per_kwh": exp * 100.0} if exp is not None else {}))
         inp, issues = build_inputs(
             now, STEP_MIN, HORIZON_SLOTS,
@@ -75,7 +79,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             forecast, series,
             self._state(CONF_INDOOR), self._state(CONF_OUTDOOR), self._state(CONF_TANK),
             self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), fixed)
-        if self.cfg.get(CONF_TARIFF) == TARIFF_FIXED and fixed is None:
+        if mode in (TARIFF_FIXED, TARIFF_MANUAL) and fixed is None:
             issues.append("fixed tariff helpers unavailable; using price series")
         if inp is None:
             # Inputs are often not ready right after a restart: retry in a minute, not in 30.
@@ -121,7 +125,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "baseline_cost_c": round(pl.baseline.cost_c, 1), "plan_starts": sim.starts,
                 "baseline_starts": pl.baseline.starts, "plan_kwh": round(sim.energy_kwh, 2),
                 "baseline_kwh": round(pl.baseline.energy_kwh, 2), "ti_now": inp.ti0,
-                "tank_now": inp.tank0, "tariff": "fixed" if fixed else "price_series",
+                "tank_now": inp.tank0, "tariff": (mode if fixed else "price_series"),
                 "price_now_c": round(inp.price_c[0], 2), "export_c": round(self.params.export_c_per_kwh, 2), "calibration": "calibrated" if calibrated else "raw",
                 "updated": now.isoformat()},
         }
