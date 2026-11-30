@@ -90,10 +90,8 @@ model is honestly all that two sensors can support.
 
 If per-room control or a multi-zone model is wanted, that is a **hardware
 prerequisite, not a software feature**: BLE thermometers (Xiaomi LYWSD03MMC or
-similar, ~€5–10 each) via the existing ESP32 Bluetooth proxy at
-192.168.0.119. The room geometry is already modelled in `~/house-model/house.json`,
-so the zoning would have somewhere to live. **Recommendation: build
-single-zone first.** With one emitter circuit and no zone valves, a multi-zone
+similar, ~€5–10 each) reporting through an ESP32 Bluetooth proxy.
+**Recommendation: build single-zone first.** With one emitter circuit and no zone valves, a multi-zone
 model has no actuator to act on anyway — extra sensors would improve the
 *estimate* of mean house temperature, not enable zone control.
 
