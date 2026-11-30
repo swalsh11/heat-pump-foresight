@@ -1,0 +1,61 @@
+# 🔭 Heat Pump Foresight
+
+**Status: planning only — no code yet.** This repository currently holds a
+design document and the measurements it is based on. Nothing here controls
+anything.
+
+A forecast-aware predictive controller for a Daikin Altherma. Where a room
+thermostat reacts to the temperature it measures now, this is intended to
+decide the heating and hot-water schedule for the next 24–48 hours from a
+measured thermal model of the building plus the weather and electricity-price
+forecasts — so the house gets ahead of the weather instead of chasing it.
+
+## Why
+
+The companion project [heat-pump-anti-cycling](https://github.com/swalsh11/heat-pump-anti-cycling)
+set out to stop short-cycling reactively, by nudging the weather-compensation
+curve when cycling was detected. Measuring the reference house in order to
+review that project produced three results that argue for a different
+approach:
+
+| Measured | Value | Consequence |
+|---|---|---|
+| Time constant τ | **~67 h** | The house free-runs at 0.14–0.24 K/h. Heat put in now is still there in 12 hours — so prediction pays, and ±0.5 K of comfort band is ~3.2 kWh of near-lossless storage. |
+| Oversize factor | **~2.6×** | Minimum modulated output is roughly double the mild-day load. Demand has to be *shaped*, not trimmed — a curve nudge cannot fix this. |
+| Setback recovery cycling | **33.3%** short runs vs **48.8%** otherwise | A deliberate thermal deficit is the only thing that reliably holds an oversized compressor above its turndown floor. Scheduling beats reacting. |
+
+Caveat carried over, and it matters: the first two of those depend on the
+unit's own heat meter, which is **not independently verified** — see
+[anti-cycling REVIEW.md finding 15](https://github.com/swalsh11/heat-pump-anti-cycling/blob/main/REVIEW.md).
+Phase 0 below resolves it before the model is trusted.
+
+## Relationship to the other projects
+
+- **[heat-pump-anti-cycling](https://github.com/swalsh11/heat-pump-anti-cycling)** —
+  the reactive predecessor. Its short-cycle detector (`core.py`) is kept as
+  **instrumentation**: the thing that measures whether this app is working. Its
+  *actuator* path is intended to retire once this app can write, because two
+  writers on one setpoint is a problem that project is already stuck on
+  (its finding 2c) and a third would be indefensible. Its `docs/house-model.md`
+  holds the measured thermal model this app is built on.
+- **[heat-pump-design-skill](https://github.com/swalsh11/heat-pump-design-skill)** —
+  the underlying design and monitoring knowledge: ΔT-starvation, weather
+  compensation, emitter sizing, and the data sources both apps read.
+
+## Shared dependency: the probe calibration layer
+
+Both apps read flow and return temperature from the same place, and the heat
+output both of them reason about is *computed* from those two probes plus a
+flow-rate register. There is no calibration facility in either ESPAltherma or
+emoncms, so a correction has to live in Home Assistant as a small template
+layer that **both** apps consume. See [docs/calibration.md](docs/calibration.md)
+for the method and the measured differential bias.
+
+## Documents
+
+- **[docs/plan.md](docs/plan.md)** — the full design: model, controller, objective, phasing, risks.
+- **[docs/calibration.md](docs/calibration.md)** — probe bias, how it was measured without instruments, and what it cannot catch.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
