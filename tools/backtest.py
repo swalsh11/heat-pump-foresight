@@ -34,7 +34,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "apps" / "heat_pump_foresight"))
-import core  # noqa: E402
+import hpf_core as core  # noqa: E402
 
 SERIES = {
     "ti": "sensor.indoor_temp",

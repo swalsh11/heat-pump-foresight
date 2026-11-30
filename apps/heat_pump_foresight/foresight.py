@@ -25,9 +25,9 @@ from datetime import datetime, timedelta, timezone
 import appdaemon.plugins.hass.hassapi as hass
 
 try:
-    import core
+    import hpf_core as core
 except ImportError:  # pragma: no cover - package-style import
-    from . import core
+    from . import hpf_core as core
 
 PFX = "sensor.hpf_shadow_"
 DEFAULTS = dict(

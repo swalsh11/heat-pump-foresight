@@ -4,8 +4,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "apps" / "heat_pump_foresight"))
-import core  # noqa: E402
-from core import Params, Inputs  # noqa: E402
+import hpf_core as core  # noqa: E402
+from hpf_core import Params, Inputs  # noqa: E402
 
 T0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
 
