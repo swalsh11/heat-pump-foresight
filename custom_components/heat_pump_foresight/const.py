@@ -19,6 +19,7 @@ CONF_EXPORT = "export_rate_entity"
 TARIFF_FIXED = "fixed"
 TARIFF_SERIES = "price_series"
 TARIFF_MANUAL = "manual"
+CONF_SPACE_PEAK = "space_peak_as_night"
 
 # Manual rates (entered in Options > Electricity rates). Placeholders only: set your own.
 MANUAL_DEFAULTS = {

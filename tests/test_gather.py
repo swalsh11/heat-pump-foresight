@@ -111,3 +111,34 @@ def test_manual_rates_and_custom_windows():
     assert [round(x, 2) for x in p] == [19.62, 29.43, 39.24, 39.24, 19.62]
     d, e = g.manual_tariff({})          # placeholders when nothing is set
     assert d[0] == 0.30 and e == 0.15
+
+
+def test_space_peak_as_night_prices_heating_only():
+    g = _load("gather")
+    core = _load("hpf_core")
+    now = datetime(2026, 12, 1, 12, 5, tzinfo=timezone.utc)
+    fixed = (0.30, 0.40, 0.20, 10.0, 9.0)
+    inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, _forecast(now), [], "20.5", "9", "40", None, None,
+                            fixed_tariff=fixed, space_peak_as_night=True)
+    starts = core.slot_starts(inp.start, 30, 48)
+    for s, pc, ps in zip(starts, inp.price_c, inp.price_space_c):
+        if 17 <= s.hour < 19:
+            assert round(pc, 2) == 39.24 and round(ps, 2) == 19.62      # DHW pays peak, heating pays night
+        else:
+            assert abs(pc - ps) < 1e-9
+    off, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, _forecast(now), [], "20.5", "9", "40", None, None, fixed_tariff=fixed)
+    assert off.price_space_c is None
+
+
+def test_simulate_costs_heating_at_space_price():
+    core = _load("hpf_core")
+    p = core.Params()
+    n = 8
+    base = dict(start=datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc), step_min=30, t_out=[2.0] * n, wind_ms=[3.0] * n,
+                solar_idx=[0.0] * n, pv_kw=[0.0] * n, ti0=19.0, tank0=50.0)
+    hi = core.Inputs(price_c=[40.0] * n, **base)
+    lo = core.Inputs(price_c=[40.0] * n, price_space_c=[20.0] * n, **base)
+    a = core.simulate(p, hi, [20.8] * n, [])
+    b = core.simulate(p, lo, [20.8] * n, [])
+    assert b.energy_kwh == a.energy_kwh and b.cost_c < a.cost_c
+    assert abs(b.cost_c - a.cost_c / 2) < 1e-6          # no DHW charge here, so heating cost halves exactly

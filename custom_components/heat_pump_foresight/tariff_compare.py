@@ -25,7 +25,7 @@ def compare(p: core.Params, inp: core.Inputs, fixed_plan: core.Plan, series: Seq
     dyn, missing = series_price_c(starts, inp.step_min, series)
     if dyn is None or missing > inp.n // 4:
         return None  # series absent or mostly missing: no honest comparison
-    inp_dyn = replace(inp, price_c=dyn)
+    inp_dyn = replace(inp, price_c=dyn, price_space_c=None)
     dyn_plan = core.plan(p, inp_dyn)
     switch_only = core.simulate(p, inp_dyn, fixed_plan.setpoints, fixed_plan.dhw_starts)
     # The planner is a local search, so it can miss a plan that is already known to be better.

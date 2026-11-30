@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.helpers import selector
 
 from .const import (CONF_DISCOUNT, CONF_EXPORT, CONF_FLOW_SCALE, CONF_INDOOR, CONF_OUTDOOR, CONF_PRICE,
-                    CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_RATE_PEAK, CONF_TANK,
+                    CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_RATE_PEAK, CONF_SPACE_PEAK, CONF_TANK,
                     CONF_TARIFF, CONF_VAT, CONF_WEATHER, DEFAULTS, DOMAIN, MANUAL_DEFAULTS, TARIFF_FIXED,
                     TARIFF_MANUAL, TARIFF_SERIES)
 
@@ -36,6 +36,7 @@ def _sensor_schema(cur: dict) -> vol.Schema:
 def _rates_schema(cur: dict) -> vol.Schema:
     f = {vol.Required(CONF_TARIFF, default=cur.get(CONF_TARIFF, TARIFF_FIXED)): selector.SelectSelector(
         selector.SelectSelectorConfig(options=[TARIFF_MANUAL, TARIFF_FIXED, TARIFF_SERIES], translation_key="tariff_mode"))}
+    f[vol.Required(CONF_SPACE_PEAK, default=bool(cur.get(CONF_SPACE_PEAK, False)))] = bool
     m = {**MANUAL_DEFAULTS, **{k: v for k, v in cur.items() if k in MANUAL_DEFAULTS}}
     for k in ("m_rate_day", "m_rate_peak", "m_rate_night", "m_export_eur"):
         f[vol.Required(k, default=m[k])] = _num(0, 5)

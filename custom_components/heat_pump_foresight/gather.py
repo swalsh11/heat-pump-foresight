@@ -33,11 +33,21 @@ def fixed_price_c(starts: Sequence[datetime], day_eur: float, peak_eur: float, n
     return [rate[band(s.astimezone(core._DUBLIN).hour, night, peak)] for s in starts]
 
 
+def space_price_c(starts: Sequence[datetime], day_eur: float, peak_eur: float, night_eur: float,
+                  discount_pct: float, vat_pct: float, night=(23, 8), peak=(17, 19)) -> List[float]:
+    """Space-heating price when a battery covers the peak: peak-band slots cost the night rate."""
+    return [
+        p if band(s.astimezone(core._DUBLIN).hour, night, peak) != "peak" else n
+        for s, p, n in zip(starts, fixed_price_c(starts, day_eur, peak_eur, night_eur, discount_pct, vat_pct, night, peak),
+                           fixed_price_c(starts, night_eur, night_eur, night_eur, discount_pct, vat_pct, night, peak))]
+
+
 def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
                  forecast: Sequence[dict], price_series: Sequence[dict],
                  indoor: Any, outdoor: Any, tank: Any,
                  pv_today: Any, pv_tomorrow: Any,
-                 fixed_tariff: Optional[Tuple] = None) -> Tuple[Optional[core.Inputs], List[str]]:
+                 fixed_tariff: Optional[Tuple] = None,
+                 space_peak_as_night: bool = False) -> Tuple[Optional[core.Inputs], List[str]]:
     """Return (Inputs or None, issues). None means indoor temperature unavailable."""
     start = now_utc.replace(minute=(now_utc.minute // step) * step, second=0, microsecond=0)
     starts = core.slot_starts(start, step, n)
@@ -87,7 +97,8 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
     if tank0 is None:
         tank0 = 42.0
         issues.append("tank temperature unavailable (assumed 42)")
-    return core.Inputs(start, step, t_out, wind, solar, pv, price, ti0, tank0), issues
+    price_sp = space_price_c(starts, *fixed_tariff) if (fixed_tariff is not None and space_peak_as_night) else None
+    return core.Inputs(start, step, t_out, wind, solar, pv, price, ti0, tank0, price_sp), issues
 
 
 def series_price_c(starts: Sequence[datetime], step: int, series: Sequence[dict]) -> Tuple[Optional[List[float]], int]:

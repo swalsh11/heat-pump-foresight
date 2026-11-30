@@ -62,7 +62,8 @@
           "rate_night_entity": "Night rate helper",
           "discount_entity": "Discount helper",
           "vat_entity": "VAT helper",
-          "export_rate_entity": "Export rate helper"
+          "export_rate_entity": "Export rate helper",
+          "space_peak_as_night": "Space heating pays the night rate at peak (a battery covers it; hot water still pays peak)"
         }
       }
     }

@@ -95,6 +95,10 @@ class Inputs:
     price_c: List[float]                   # import price, cents/kWh
     ti0: float
     tank0: float
+    # Optional separate import price for SPACE HEATING (cents/kWh). When set, space-heating energy is
+    # costed at this and DHW energy at price_c. Use it when a battery effectively supplies the heating
+    # load at a cheaper rate than the grid tariff, but does not cover hot-water charges.
+    price_space_c: Optional[List[float]] = None
 
     @property
     def n(self) -> int:
@@ -287,7 +291,12 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
         # cost with PV self-consumption: PV covers load first at export value
         pv_kwh = inp.pv_kw[k] * dt
         covered = min(e, pv_kwh)
-        cost = (e - covered) * inp.price_c[k] + covered * p.export_c_per_kwh
+        if e > 1e-12:
+            f_pv = covered / e
+            price_sp = inp.price_space_c[k] if inp.price_space_c is not None else inp.price_c[k]
+            cost = ((1 - f_pv) * (e_sp * price_sp + e_dhw * inp.price_c[k]) + covered * p.export_c_per_kwh)
+        else:
+            cost = 0.0
         res.ti.append(ti)
         res.tank.append(tank)
         res.q_space_kw.append(q_sp)
@@ -313,8 +322,9 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
     # Terminal value: heat stored above/below the target at horizon end is worth
     # (or costs) the energy to restore it, at mean price / typical COP.
     mean_price = sum(inp.price_c) / max(1, n)
+    mean_price_sp = (sum(inp.price_space_c) / max(1, n)) if inp.price_space_c is not None else mean_price
     cop_typ = carnot_cop(p.comfort_target_c + 10, sum(inp.t_out) / n, p.eta_space, p)
-    res.terminal_c += (p.comfort_target_c - ti) * p.c_kwh_per_k * mean_price / cop_typ
+    res.terminal_c += (p.comfort_target_c - ti) * p.c_kwh_per_k * mean_price_sp / cop_typ
     cop_t = carnot_cop(p.tank_set_c + p.dhw_hot_offset_k, sum(inp.t_out) / n, p.eta_dhw, p)
     res.terminal_c += (p.tank_set_c - tank) * p.tank_c_kwh_per_k * mean_price / cop_t
     return res

@@ -14,7 +14,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from . import hpf_core as core
 from .const import (CONF_DISCOUNT, CONF_EXPORT, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_RATE_PEAK, CONF_TARIFF,
-                    CONF_VAT, TARIFF_FIXED, TARIFF_MANUAL, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE,
+                    CONF_SPACE_PEAK, CONF_VAT, TARIFF_FIXED, TARIFF_MANUAL, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE,
                     CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_TANK, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS,
                     LOG_FILE, STEP_MIN)
 from .gather import _f, build_inputs, manual_tariff
@@ -78,7 +78,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             self.cfg.get(CONF_LON) or self.hass.config.longitude,
             forecast, series,
             self._state(CONF_INDOOR), self._state(CONF_OUTDOOR), self._state(CONF_TANK),
-            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), fixed)
+            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), fixed,
+            bool(self.cfg.get(CONF_SPACE_PEAK)))
         if mode in (TARIFF_FIXED, TARIFF_MANUAL) and fixed is None:
             issues.append("fixed tariff helpers unavailable; using price series")
         if inp is None:
@@ -125,7 +126,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "baseline_cost_c": round(pl.baseline.cost_c, 1), "plan_starts": sim.starts,
                 "baseline_starts": pl.baseline.starts, "plan_kwh": round(sim.energy_kwh, 2),
                 "baseline_kwh": round(pl.baseline.energy_kwh, 2), "ti_now": inp.ti0,
-                "tank_now": inp.tank0, "tariff": (mode if fixed else "price_series"),
+                "tank_now": inp.tank0, "tariff": (mode if fixed else "price_series"), "space_peak_as_night": bool(self.cfg.get(CONF_SPACE_PEAK)),
                 "price_now_c": round(inp.price_c[0], 2), "export_c": round(self.params.export_c_per_kwh, 2), "calibration": "calibrated" if calibrated else "raw",
                 "updated": now.isoformat()},
         }
