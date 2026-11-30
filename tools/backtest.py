@@ -5,7 +5,7 @@ READ ONLY: only GETs /api/history/period (one request per entity-group per
 day, because large ranges get truncated by HA). The token is read from the
 HA_TOKEN environment variable and never printed or stored.
 
-    HA_URL=http://192.168.0.34:8123 HA_TOKEN=... \
+    HA_URL=http://homeassistant.local:8123 HA_TOKEN=... \
       python3 tools/backtest.py fetch  --start 2026-11-01 --end 2026-11-29 --cache hist.json
     python3 tools/backtest.py fit      --cache hist.json [--heat-scale 1.0]
     python3 tools/backtest.py validate --cache hist.json [--fit]
@@ -52,7 +52,7 @@ STEP = 30
 
 # ------------------------------------------------------------------ fetch
 def _get(path):
-    url = os.environ.get("HA_URL", "http://192.168.0.34:8123") + path
+    url = os.environ["HA_URL"].rstrip("/") + path
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["HA_TOKEN"]})
     return json.load(urllib.request.urlopen(req, timeout=120))
 
