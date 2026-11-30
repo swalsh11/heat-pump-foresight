@@ -52,15 +52,17 @@ class Params:
     k_wind_w_per_k_per_ms: float = 0.0     # to fit; 0 until residuals demand it
     k_solar_w: float = 0.0                 # W of gain at solar index 1.0 (to fit)
     q_int_w: float = 0.0                   # internal gains (to fit)
-    # --- two-node building model (fitted on Jan, Apr and Nov data, leave-one-period-out validated) ---
+    # --- two-node building model: hourly fit over 366 days (13 runs, Feb 2025 - Nov 2026), validated by
+    # leaving out each of 7 periods in turn (tools/fit_2r2c.py). Ca sits on its upper bound (6) and Cm is capped
+    # at 40: the fast time constant (~1.5 h) and the total loss (~150 W/K) are well determined, the split is not.
     two_node: bool = True
-    ca_kwh_per_k: float = 3.31             # air + radiators + furnishings: fast node
-    cm_kwh_per_k: float = 15.0             # fabric: slow node (poorly identified, capped)
-    r_am_k_per_kw: float = 0.46            # air <-> mass
-    r_ao_k_per_kw: float = 54.0            # air -> outdoors (ventilation, glazing)
-    r_mo_k_per_kw: float = 13.1            # mass -> outdoors
-    k_solar_2n_w: float = 3240.0           # W of gain per unit solar index
-    q_bias_2n_w: float = -680.0            # constant offset: absorbs heat-meter scale and night losses
+    ca_kwh_per_k: float = 6.0              # air + radiators + furnishings: fast node
+    cm_kwh_per_k: float = 40.0             # fabric: slow node (poorly identified, capped)
+    r_am_k_per_kw: float = 0.2899          # air <-> mass
+    r_ao_k_per_kw: float = 11.313          # air -> outdoors (ventilation, glazing)
+    r_mo_k_per_kw: float = 16.972          # mass -> outdoors
+    k_solar_2n_w: float = 1210.0           # W of gain per unit (clear-sky) solar index
+    q_bias_2n_w: float = 123.0             # constant gain: absorbs heat-meter scale and internal gains
     # --- plant ---
     q_min_kw: float = 1.8                  # ASSUMPTION: turndown floor of the 6 kW unit
     q_max_kw: float = 6.0

@@ -32,22 +32,28 @@ Phase 0 below resolves it before the model is trusted.
 ## The house model
 
 Foresight models the house with two thermal nodes instead of one: a fast AIR node (the room sensor, the radiators
-and furnishings; time constant about 1 to 2 hours) and a slow FABRIC node (days). The one-node model it used first
-had a single 67 hour time constant, which cannot explain why a setpoint change moves the room within hours, and it
-forecast worse than "hold the current temperature" beyond a few hours. `tools/fit_2r2c.py` fits the two-node model
-from your own history and validates it by leaving one period out. On the reference house (January cold spell, April,
-November), held-out forecast error against holding the temperature:
+and furnishings; time constant about 1.5 hours) and a slow FABRIC node (days). The one-node model it used first had a
+single 67 hour time constant, which cannot explain why a setpoint change moves the room within hours, and it forecast
+worse than "hold the current temperature" beyond a few hours.
 
-| Lead | two-node | one-node | hold current temperature |
+`tools/build_records.py` builds an hourly dataset from Home Assistant long-term statistics and `tools/fit_2r2c.py`
+fits the model and validates it by leaving one period out. On the reference house the fit uses 366 days (Feb 2025 to
+Nov 2026, two winters, two springs, a summer, two autumns) and is validated on 7 held-out seasonal periods. Mean
+forecast error (K), against holding the current temperature and against the old one-node model:
+
+| Lead | two-node | hold current temperature | one-node |
 |---|---|---|---|
-| 3 h | 0.5 K | 1.0 K | 0.7 K |
-| 6 h | 0.6 K | 1.2 K | 0.9 K |
-| 12 h | 0.6 K | 1.4 K | 0.9 K |
-| 24 h | 0.7 K | 2.0 K | 0.5 K |
+| 1 h | 0.24 | 0.23 | 0.26 |
+| 3 h | 0.37 | 0.48 | 0.57 |
+| 6 h | 0.42 | 0.66 | 0.77 |
+| 12 h | 0.44 | 0.68 | 1.11 |
+| 24 h | 0.52 | 0.37 | 1.77 |
 
-It beats holding the temperature out to about 12 hours and is about level at 24 h. The fabric temperature is not
-measured; the integration tracks it from the room and outdoor history and shows it as `fabric_temp` on the status
-sensor. The slow time constant is poorly identified (150 to 300 h) and should not be relied on.
+It beats holding the temperature from about 3 hours to 12 hours and is worse at 24 hours. The fast time constant and
+the total heat loss (about 146 W/K) are well determined; the split between the two nodes and the slow time constant
+are not. The fabric temperature is not measured: the integration tracks it from the room and outdoor history and shows
+it as `fabric_temp` on the status sensor. One 16-day run in April 2025 was excluded because its energy balance was
+inconsistent (about 5 times more heat than the temperatures can explain), probably a heat-meter problem.
 
 ## Prices
 
