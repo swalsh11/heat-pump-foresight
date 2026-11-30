@@ -1,0 +1,20 @@
+heat_pump_foresight:
+  module: foresight
+  class: HeatPumpForesight
+  # PHASE 1 = SHADOW ONLY. The app has no actuator path; it publishes
+  # sensor.hpf_shadow_{setpoint,dhw,prediction,accuracy,status}.
+  # Entities below are the RAW sensors. When the calibration layer
+  # (docs/calibration.md) exists, point any flow/heat entities at its
+  # *_calibrated sensors; phase 1 itself only needs temperatures.
+  indoor_entity: sensor.indoor_temp            # ESPAltherma R1T (what Madoka sees)
+  outdoor_entity: sensor.outdoor_air_temp
+  tank_entity: sensor.dhw_temp
+  weather_entity: weather.home
+  price_entity: sensor.dynamic_price_series
+  log_path: /config/hpf_shadow.jsonl
+  # Any core.Params field can be overridden, e.g. after tools/backtest.py fit:
+  model:
+    ua_w_per_k: 97.0
+    c_kwh_per_k: 6.5
+    comfort_target_c: 20.8
+    q_min_kw: 1.8          # ASSUMED turndown floor, measure it
