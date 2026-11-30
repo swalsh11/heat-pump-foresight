@@ -29,6 +29,14 @@ unit's own heat meter, which is **not independently verified** — see
 [anti-cycling REVIEW.md finding 15](https://github.com/swalsh11/heat-pump-anti-cycling/blob/main/REVIEW.md).
 Phase 0 below resolves it before the model is trusted.
 
+## Tariffs and the dynamic-tariff shadow
+
+Planning prices come from your fixed day/night/peak helpers (discount and VAT applied). Separately, a second
+planning pass prices the same house on the dynamic price series and publishes `sensor.hpf_shadow_tariff_compare`:
+the money saved over the 24 h horizon by being on the dynamic tariff (positive = dynamic cheaper), with both plans'
+costs in its attributes. It changes nothing; your bill stays on the fixed tariff. The series is assumed to be an
+all-in c/kWh price.
+
 ## Install (Home Assistant Marketplace)
 
 Requires Home Assistant 2026.11 or newer (the built-in Marketplace).

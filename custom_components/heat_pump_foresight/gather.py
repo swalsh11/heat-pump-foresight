@@ -87,3 +87,13 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
         tank0 = 42.0
         issues.append("tank temperature unavailable (assumed 42)")
     return core.Inputs(start, step, t_out, wind, solar, pv, price, ti0, tank0), issues
+
+
+def series_price_c(starts: Sequence[datetime], step: int, series: Sequence[dict]) -> Tuple[Optional[List[float]], int]:
+    """Hourly price series -> per-slot c/kWh. Returns (prices or None, slots_missing)."""
+    pts = core.parse_price_series(series or [])
+    if not pts:
+        return None, len(starts)
+    raw = core.resample_hourly(pts, starts, step, step_fn=True)
+    missing = sum(v is None for v in raw)
+    return core.fill_missing(raw, sum(v for v in raw if v is not None) / max(1, len(raw) - missing)), missing

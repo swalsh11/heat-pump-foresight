@@ -76,3 +76,24 @@ def test_build_inputs_uses_fixed_tariff():
     inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, fc, [], "20.5", "9", "40", None, None,
                             fixed_tariff=(0.3719, 0.3968, 0.1954, 24.0, 9.0))
     assert round(inp.price_c[0], 2) == 30.81
+
+
+def _series(now, fn):
+    base = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
+    return [{"t": (base + timedelta(hours=h)).isoformat(), "c": fn((base + timedelta(hours=h)).hour)} for h in range(60)]
+
+
+def test_dynamic_shadow_compare_and_missing():
+    g = _load("gather")
+    tc = _load("tariff_compare")
+    core = _load("hpf_core")
+    now = datetime(2026, 12, 1, 12, 5, tzinfo=timezone.utc)
+    inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, _forecast(now), [], "20.5", "9", "40", None, None,
+                            fixed_tariff=(0.3719, 0.3968, 0.1954, 24.0, 9.0))
+    p = core.Params()
+    pl = core.plan(p, inp)
+    cheap_night = _series(now, lambda h: 5.0 if (h >= 23 or h < 7) else 28.0)
+    r = tc.compare(p, inp, pl, cheap_night)
+    assert r is not None and r["dynamic_avg_c"] < r["fixed_avg_c"]
+    assert r["dynamic_objective_c"] <= r["switch_only_objective_c"] + 1e-6   # optimising can only help the objective
+    assert tc.compare(p, inp, pl, []) is None                          # no series: no comparison

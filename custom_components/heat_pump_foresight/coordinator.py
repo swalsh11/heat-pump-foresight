@@ -18,6 +18,7 @@ from .const import (CONF_DISCOUNT, CONF_EXPORT, CONF_RATE_DAY, CONF_RATE_NIGHT, 
                     CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_TANK, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS,
                     LOG_FILE, STEP_MIN)
 from .gather import _f, build_inputs
+from .tariff_compare import compare
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,7 +85,12 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         pl = await self.hass.async_add_executor_job(core.plan, self.params, inp, self.prev_setpoint)
         self.prev_setpoint = pl.setpoints[0]
         self.tracker.record(inp.start, pl.sim.ti)
-        await self.hass.async_add_executor_job(self._log_jsonl, inp, pl)
+        cmp = None
+        try:
+            cmp = await self.hass.async_add_executor_job(compare, self.params, inp, pl, series)
+        except Exception as ex:  # noqa: BLE001 - the shadow comparison must never break the main plan
+            _LOGGER.warning("dynamic tariff comparison failed: %s", ex)
+        await self.hass.async_add_executor_job(self._log_jsonl, inp, pl, cmp)
 
         def iso(k: int) -> str:
             return (inp.start + timedelta(minutes=inp.step_min * k)).isoformat()
@@ -107,6 +113,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             "prediction": (round(sim.ti[-1], 2), {
                 "start": inp.start.isoformat(), "hourly_ti": [round(v, 2) for v in sim.ti[1::2]],
                 "min_ti": round(min(sim.ti), 2), "max_ti": round(max(sim.ti), 2)}),
+            "tariff_compare": ((cmp["saving_c"], {"basis": "dynamic series assumed all-in c/kWh; bill stays fixed", **cmp})
+                               if cmp else (None, {"reason": "dynamic price series missing or incomplete"})),
             "accuracy": (summ.get("rmse_24h") if summ.get("rmse_24h") is not None else None, dict(summ)),
             "attrs": {
                 "saving_c_vs_baseline": round(pl.saving_c, 1), "plan_cost_c": round(sim.cost_c, 1),
@@ -118,14 +126,14 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "updated": now.isoformat()},
         }
 
-    def _log_jsonl(self, inp, pl) -> None:
+    def _log_jsonl(self, inp, pl, cmp=None) -> None:
         try:
             with open(self.log_path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({
                     "ts": inp.start.isoformat(), "ti0": inp.ti0, "tank0": inp.tank0,
                     "pred_ti": [round(v, 2) for v in pl.sim.ti],
                     "setpoints": [round(v, 2) for v in pl.setpoints],
-                    "dhw_starts": pl.dhw_starts, "saving_c": round(pl.saving_c, 1),
+                    "dhw_starts": pl.dhw_starts, "saving_c": round(pl.saving_c, 1), "dynamic_compare": cmp,
                     "t_out": [round(v, 1) for v in inp.t_out],
                     "price_c": [round(v, 2) for v in inp.price_c]}) + "\n")
         except OSError as ex:
