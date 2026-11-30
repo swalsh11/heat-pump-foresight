@@ -9,6 +9,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import hpf_core as core
@@ -72,6 +73,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         if self.cfg.get(CONF_TARIFF) == TARIFF_FIXED and fixed is None:
             issues.append("fixed tariff helpers unavailable; using price series")
         if inp is None:
+            # Inputs are often not ready right after a restart: retry in a minute, not in 30.
+            async_call_later(self.hass, 60, lambda _now: self.hass.async_create_task(self.async_request_refresh()))
             return {"status": "degraded: " + "; ".join(issues), "attrs": {}}
         self.tracker.observe(now, inp.ti0)
         pl = await self.hass.async_add_executor_job(core.plan, self.params, inp, self.prev_setpoint)
