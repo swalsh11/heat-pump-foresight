@@ -25,29 +25,19 @@ def band(hour: int, night=(23, 8), peak=(17, 19)) -> str:
     return "day"
 
 
-def fixed_price_c(starts: Sequence[datetime], day_eur: float, peak_eur: float, night_eur: float,
-                  discount_pct: float, vat_pct: float, night=(23, 8), peak=(17, 19)) -> List[float]:
-    """Per-slot import price in c/kWh from the fixed bands: EUR/kWh x (1 - discount) x (1 + VAT) x 100."""
-    k = (1 - discount_pct / 100.0) * (1 + vat_pct / 100.0) * 100.0
-    rate = {"day": day_eur * k, "peak": peak_eur * k, "night": night_eur * k}
+def band_price_c(starts: Sequence[datetime], day_c: float, peak_c: float, night_c: float,
+                 night=(23, 8), peak=(17, 19)) -> List[float]:
+    """Per-slot price in c/kWh from day/peak/night band prices (local Europe/Dublin hours)."""
+    rate = {"day": day_c, "peak": peak_c, "night": night_c}
     return [rate[band(s.astimezone(core._DUBLIN).hour, night, peak)] for s in starts]
-
-
-def space_price_c(starts: Sequence[datetime], day_eur: float, peak_eur: float, night_eur: float,
-                  discount_pct: float, vat_pct: float, night=(23, 8), peak=(17, 19)) -> List[float]:
-    """Space-heating price when a battery covers the peak: peak-band slots cost the night rate."""
-    return [
-        p if band(s.astimezone(core._DUBLIN).hour, night, peak) != "peak" else n
-        for s, p, n in zip(starts, fixed_price_c(starts, day_eur, peak_eur, night_eur, discount_pct, vat_pct, night, peak),
-                           fixed_price_c(starts, night_eur, night_eur, night_eur, discount_pct, vat_pct, night, peak))]
 
 
 def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
                  forecast: Sequence[dict], price_series: Sequence[dict],
                  indoor: Any, outdoor: Any, tank: Any,
                  pv_today: Any, pv_tomorrow: Any,
-                 fixed_tariff: Optional[Tuple] = None,
-                 space_peak_as_night: bool = False) -> Tuple[Optional[core.Inputs], List[str]]:
+                 tariff: Optional[Dict[str, Any]] = None,
+                 setpoint_base: Optional[List[float]] = None) -> Tuple[Optional[core.Inputs], List[str]]:
     """Return (Inputs or None, issues). None means indoor temperature unavailable."""
     start = now_utc.replace(minute=(now_utc.minute // step) * step, second=0, microsecond=0)
     starts = core.slot_starts(start, step, n)
@@ -74,8 +64,10 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
     cloud = core.fill_missing(core.resample_hourly(cp, starts, step), 70.0)
     solar = [core.solar_index(s + timedelta(minutes=step / 2), cl, lat, lon) for s, cl in zip(starts, cloud)]
 
-    if fixed_tariff is not None:
-        price = fixed_price_c(starts, *fixed_tariff)
+    price_sp = None
+    if tariff is not None:
+        price = band_price_c(starts, tariff["dhw"][0], tariff["dhw"][1], tariff["dhw"][2], tariff["night"], tariff["peak"])
+        price_sp = band_price_c(starts, tariff["heat"][0], tariff["heat"][1], tariff["heat"][2], tariff["night"], tariff["peak"])
     else:
         price = core.resample_hourly(core.parse_price_series(price_series or []), starts, step, step_fn=True)
         missing = sum(v is None for v in price)
@@ -97,8 +89,7 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
     if tank0 is None:
         tank0 = 42.0
         issues.append("tank temperature unavailable (assumed 42)")
-    price_sp = space_price_c(starts, *fixed_tariff) if (fixed_tariff is not None and space_peak_as_night) else None
-    return core.Inputs(start, step, t_out, wind, solar, pv, price, ti0, tank0, price_sp), issues
+    return core.Inputs(start, step, t_out, wind, solar, pv, price, ti0, tank0, price_sp, setpoint_base), issues
 
 
 def series_price_c(starts: Sequence[datetime], step: int, series: Sequence[dict]) -> Tuple[Optional[List[float]], int]:
@@ -111,11 +102,11 @@ def series_price_c(starts: Sequence[datetime], step: int, series: Sequence[dict]
     return core.fill_missing(raw, sum(v for v in raw if v is not None) / max(1, len(raw) - missing)), missing
 
 
-def manual_tariff(cfg: Dict[str, Any]) -> Tuple[Tuple, float]:
-    """Rates typed into Options > Electricity rates -> (fixed_tariff tuple, export EUR/kWh)."""
+def manual_tariff(cfg: Dict[str, Any]) -> Tuple[Dict[str, Any], float]:
+    """Effective prices typed into Options > Electricity rates -> (tariff dict, export c/kWh)."""
     m = {**MANUAL_DEFAULTS, **{k: v for k, v in cfg.items() if k in MANUAL_DEFAULTS}}
-    fixed = (float(m["m_rate_day"]), float(m["m_rate_peak"]), float(m["m_rate_night"]),
-             float(m["m_discount_pct"]), float(m["m_vat_pct"]),
-             (int(m["m_night_start_h"]), int(m["m_night_end_h"])),
-             (int(m["m_peak_start_h"]), int(m["m_peak_end_h"])))
-    return fixed, float(m["m_export_eur"])
+    t = {"heat": (float(m["heat_day_c"]), float(m["heat_peak_c"]), float(m["heat_night_c"])),
+         "dhw": (float(m["dhw_day_c"]), float(m["dhw_peak_c"]), float(m["dhw_night_c"])),
+         "night": (int(m["m_night_start_h"]), int(m["m_night_end_h"])),
+         "peak": (int(m["m_peak_start_h"]), int(m["m_peak_end_h"]))}
+    return t, float(m["export_c"])

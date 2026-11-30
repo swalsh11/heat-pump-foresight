@@ -6,10 +6,8 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.helpers import selector
 
-from .const import (CONF_DISCOUNT, CONF_EXPORT, CONF_FLOW_SCALE, CONF_INDOOR, CONF_OUTDOOR, CONF_PRICE,
-                    CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_RATE_PEAK, CONF_SPACE_PEAK, CONF_TANK,
-                    CONF_TARIFF, CONF_VAT, CONF_WEATHER, DEFAULTS, DOMAIN, MANUAL_DEFAULTS, TARIFF_FIXED,
-                    TARIFF_MANUAL, TARIFF_SERIES)
+from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_TANK,
+                    CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, CONF_TARIFF, CONF_WEATHER, DEFAULTS, DOMAIN, MANUAL_DEFAULTS, SCHED_LEARN, SCHED_TYPED, TARIFF_MANUAL, TARIFF_SERIES)
 
 HOUR_KEYS = ("m_night_start_h", "m_night_end_h", "m_peak_start_h", "m_peak_end_h")
 
@@ -34,19 +32,27 @@ def _sensor_schema(cur: dict) -> vol.Schema:
 
 
 def _rates_schema(cur: dict) -> vol.Schema:
-    f = {vol.Required(CONF_TARIFF, default=cur.get(CONF_TARIFF, TARIFF_FIXED)): selector.SelectSelector(
-        selector.SelectSelectorConfig(options=[TARIFF_MANUAL, TARIFF_FIXED, TARIFF_SERIES], translation_key="tariff_mode"))}
-    f[vol.Required(CONF_SPACE_PEAK, default=bool(cur.get(CONF_SPACE_PEAK, False)))] = bool
+    mode = cur.get(CONF_TARIFF, TARIFF_MANUAL)
+    f = {vol.Required(CONF_TARIFF, default=mode if mode in (TARIFF_MANUAL, TARIFF_SERIES) else TARIFF_MANUAL):
+         selector.SelectSelector(selector.SelectSelectorConfig(
+             options=[TARIFF_MANUAL, TARIFF_SERIES], translation_key="tariff_mode"))}
     m = {**MANUAL_DEFAULTS, **{k: v for k, v in cur.items() if k in MANUAL_DEFAULTS}}
-    for k in ("m_rate_day", "m_rate_peak", "m_rate_night", "m_export_eur"):
-        f[vol.Required(k, default=m[k])] = _num(0, 5)
-    for k in ("m_discount_pct", "m_vat_pct"):
-        f[vol.Required(k, default=m[k])] = _num(0, 100)
+    for k in ("heat_day_c", "heat_peak_c", "heat_night_c", "dhw_day_c", "dhw_peak_c", "dhw_night_c", "export_c"):
+        f[vol.Required(k, default=m[k])] = _num(0, 500)
     for k in HOUR_KEYS:
         f[vol.Required(k, default=m[k])] = _num(0, 24, 1)
-    for key in (CONF_RATE_DAY, CONF_RATE_PEAK, CONF_RATE_NIGHT, CONF_DISCOUNT, CONF_VAT, CONF_EXPORT):
-        f[vol.Optional(key, default=cur.get(key, DEFAULTS[key]))] = _ent("input_number")
     return vol.Schema(f)
+
+
+def _schedule_schema(cur: dict) -> vol.Schema:
+    return vol.Schema({
+        vol.Required(CONF_SCHED_MODE, default=cur.get(CONF_SCHED_MODE, SCHED_LEARN)): selector.SelectSelector(
+            selector.SelectSelectorConfig(options=[SCHED_LEARN, SCHED_TYPED], translation_key="schedule_mode")),
+        vol.Required(CONF_SETPOINT, default=cur.get(CONF_SETPOINT, DEFAULTS[CONF_SETPOINT])): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain=["climate", "sensor", "number", "input_number"])),
+        vol.Optional(CONF_SCHED_TEXT, description={"suggested_value": cur.get(CONF_SCHED_TEXT, "")}):
+            selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+    })
 
 
 class ForesightConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -69,7 +75,7 @@ class ForesightOptionsFlow(OptionsFlow):
         return {**self.config_entry.data, **self.config_entry.options}
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["sensors", "rates"])
+        return self.async_show_menu(step_id="init", menu_options=["sensors", "rates", "schedule"])
 
     async def async_step_sensors(self, user_input=None):
         if user_input is not None:
@@ -81,3 +87,20 @@ class ForesightOptionsFlow(OptionsFlow):
             clean = {k: (int(v) if k in HOUR_KEYS else v) for k, v in user_input.items()}
             return self.async_create_entry(data={**self.config_entry.options, **clean})
         return self.async_show_form(step_id="rates", data_schema=_rates_schema(self._cur()))
+
+    async def async_step_schedule(self, user_input=None):
+        if user_input is not None:
+            from .schedule import parse_text
+            errors = {}
+            if user_input.get(CONF_SCHED_MODE) == SCHED_TYPED:
+                try:
+                    parse_text(user_input.get(CONF_SCHED_TEXT) or "")
+                except ValueError as ex:
+                    errors["base"] = "bad_schedule"
+                    self._sched_err = str(ex)
+            if not errors:
+                return self.async_create_entry(data={**self.config_entry.options, **user_input})
+            return self.async_show_form(step_id="schedule", data_schema=_schedule_schema({**self._cur(), **user_input}),
+                                        errors=errors, description_placeholders={"error": self._sched_err})
+        return self.async_show_form(step_id="schedule", data_schema=_schedule_schema(self._cur()),
+                                    description_placeholders={"error": ""})

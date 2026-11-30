@@ -14,6 +14,7 @@ SENSORS = (
     ("dhw", "Foresight shadow DHW charge", None),
     ("prediction", "Foresight predicted indoor temp", "°C"),
     ("accuracy", "Foresight 24 h prediction RMSE", "K"),
+    ("schedule", "Foresight setpoint schedule", None),
     ("tariff_compare", "Foresight dynamic tariff shadow", "c"),
     ("status", "Foresight shadow status", None),
 )

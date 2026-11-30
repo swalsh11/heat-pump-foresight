@@ -54,28 +54,26 @@ def test_shadow_only_no_actuator_calls():
     assert "set_temperature" not in src and "turn_on" not in src
 
 
-def test_fixed_tariff_matches_bill_bands():
+def test_band_prices_follow_hours():
+    g = _load("gather")
+    starts = [datetime(2026, 12, 1, h, 0, tzinfo=timezone.utc) for h in range(24)]
+    p = g.band_price_c(starts, 30.0, 40.0, 15.0)
+    assert p[3] == 15.0 and p[12] == 30.0 and p[17] == 40.0 and p[18] == 40.0
+    assert p[19] == 30.0 and p[23] == 15.0 and p[7] == 15.0 and p[8] == 30.0
+
+
+def test_build_inputs_prices_heating_and_dhw_separately():
     g = _load("gather")
     core = _load("hpf_core")
-    # 2026-12-01 is winter: Dublin == UTC. Hours 00..23 local.
-    starts = [datetime(2026, 12, 1, h, 0, tzinfo=timezone.utc) for h in range(24)]
-    p = g.fixed_price_c(starts, 0.30, 0.40, 0.20, 10.0, 9.0)
-    assert round(p[3], 2) == 19.62    # night
-    assert round(p[12], 2) == 29.43   # day
-    assert round(p[17], 2) == 39.24   # peak
-    assert round(p[18], 2) == 39.24
-    assert round(p[19], 2) == 29.43   # peak ends 19:00
-    assert round(p[23], 2) == 19.62   # night starts 23:00
-    assert round(p[7], 2) == 19.62 and round(p[8], 2) == 29.43
-
-
-def test_build_inputs_uses_fixed_tariff():
-    g = _load("gather")
     now = datetime(2026, 12, 1, 12, 5, tzinfo=timezone.utc)
-    fc = _forecast(now)
-    inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, fc, [], "20.5", "9", "40", None, None,
-                            fixed_tariff=(0.30, 0.40, 0.20, 10.0, 9.0))
-    assert round(inp.price_c[0], 2) == 29.43
+    tariff = {"heat": (30.0, 15.0, 15.0), "dhw": (30.0, 40.0, 15.0), "night": (23, 8), "peak": (17, 19)}
+    inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, _forecast(now), [], "20.5", "9", "40", None, None, tariff=tariff)
+    starts = core.slot_starts(inp.start, 30, 48)
+    for s, pc, ps in zip(starts, inp.price_c, inp.price_space_c):
+        if 17 <= s.hour < 19:
+            assert pc == 40.0 and ps == 15.0     # hot water pays peak, heating is battery-covered
+        else:
+            assert pc == ps
 
 
 def _series(now, fn):
@@ -89,7 +87,7 @@ def test_dynamic_shadow_compare_and_missing():
     core = _load("hpf_core")
     now = datetime(2026, 12, 1, 12, 5, tzinfo=timezone.utc)
     inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, _forecast(now), [], "20.5", "9", "40", None, None,
-                            fixed_tariff=(0.30, 0.40, 0.20, 10.0, 9.0))
+                            tariff={"heat": (30.0, 40.0, 20.0), "dhw": (30.0, 40.0, 20.0), "night": (23, 8), "peak": (17, 19)})
     p = core.Params()
     pl = core.plan(p, inp)
     cheap_night = _series(now, lambda h: 5.0 if (h >= 23 or h < 7) else 28.0)
@@ -99,46 +97,84 @@ def test_dynamic_shadow_compare_and_missing():
     assert tc.compare(p, inp, pl, []) is None                          # no series: no comparison
 
 
-def test_manual_rates_and_custom_windows():
+def test_manual_tariff_parses_and_has_placeholders():
     g = _load("gather")
-    fixed, export = g.manual_tariff({"m_rate_day": 0.30, "m_rate_peak": 0.40, "m_rate_night": 0.20,
-                                     "m_discount_pct": 10, "m_vat_pct": 9, "m_export_eur": 0.12,
-                                     "m_night_start_h": 22, "m_night_end_h": 6,
-                                     "m_peak_start_h": 16, "m_peak_end_h": 20})
-    assert export == 0.12 and fixed[5] == (22, 6) and fixed[6] == (16, 20)
-    starts = [datetime(2026, 12, 1, h, 0, tzinfo=timezone.utc) for h in (5, 12, 16, 19, 22)]
-    p = g.fixed_price_c(starts, *fixed)
-    assert [round(x, 2) for x in p] == [19.62, 29.43, 39.24, 39.24, 19.62]
-    d, e = g.manual_tariff({})          # placeholders when nothing is set
-    assert d[0] == 0.30 and e == 0.15
+    t, export = g.manual_tariff({"heat_peak_c": 16.5, "dhw_peak_c": 33.0, "export_c": 19.5,
+                                 "m_night_start_h": 22, "m_night_end_h": 6, "m_peak_start_h": 16, "m_peak_end_h": 20})
+    assert t["heat"][1] == 16.5 and t["dhw"][1] == 33.0 and export == 19.5
+    assert t["night"] == (22, 6) and t["peak"] == (16, 20)
+    d, e = g.manual_tariff({})
+    assert d["heat"] == (30.0, 35.0, 15.0) and e == 15.0
 
 
-def test_space_peak_as_night_prices_heating_only():
-    g = _load("gather")
+def test_typed_schedule_parses_and_wraps():
+    sc = _load("schedule")
+    prof = sc.parse_text("05:00 21\n08:00 19\n15:00 21\n22:00 19  # night\n")
+    assert len(prof) == 48
+    assert prof[0] == 19 and prof[9] == 19          # 00:00-04:30 still the 22:00 line (wraps)
+    assert prof[10] == 21 and prof[15] == 21        # 05:00-07:30
+    assert prof[16] == 19 and prof[29] == 19        # 08:00-14:30
+    assert prof[30] == 21 and prof[43] == 21        # 15:00-21:30
+    assert prof[44] == 19                            # 22:00
+    for bad in ("", "5pm 21", "05:00 99", "25:00 20", "05:00"):
+        try:
+            sc.parse_text(bad)
+            assert False, bad
+        except ValueError:
+            pass
+
+
+def test_learner_learns_per_weekday_and_falls_back():
+    sc = _load("schedule")
+    L = sc.ScheduleLearner()
+    mon = datetime(2026, 11, 30, 3, 0)      # a Monday
+    tue = datetime(2026, 12, 1, 3, 0)
+    assert L.predict(mon) is None
+    for _ in range(3):
+        L.observe(mon, 19.0)
+    assert L.predict(mon) == 19.0
+    assert L.predict(tue) == 19.0           # no Tuesday data yet: all-days median at that slot
+    L.observe(tue, 20.0)
+    assert L.predict(tue) == 20.0
+    L.observe(mon, 99.0)                    # out of range ignored
+    L2 = sc.ScheduleLearner(L.to_dict())
+    assert L2.predict(mon) == 19.0
+
+
+def test_baseline_for_fills_gaps_and_prefers_typed():
+    sc = _load("schedule")
     core = _load("hpf_core")
-    now = datetime(2026, 12, 1, 12, 5, tzinfo=timezone.utc)
-    fixed = (0.30, 0.40, 0.20, 10.0, 9.0)
-    inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, _forecast(now), [], "20.5", "9", "40", None, None,
-                            fixed_tariff=fixed, space_peak_as_night=True)
-    starts = core.slot_starts(inp.start, 30, 48)
-    for s, pc, ps in zip(starts, inp.price_c, inp.price_space_c):
-        if 17 <= s.hour < 19:
-            assert round(pc, 2) == 39.24 and round(ps, 2) == 19.62      # DHW pays peak, heating pays night
-        else:
-            assert abs(pc - ps) < 1e-9
-    off, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, _forecast(now), [], "20.5", "9", "40", None, None, fixed_tariff=fixed)
-    assert off.price_space_c is None
+    start = datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)
+    starts = core.slot_starts(start, 30, 48)
+    assert sc.baseline_for(starts, None, sc.ScheduleLearner()) is None
+    L = sc.ScheduleLearner()
+    L.observe(datetime(2026, 11, 30, 12, 0), 21.0)
+    b = sc.baseline_for(starts, None, L)
+    assert b is not None and all(v == 21.0 for v in b)         # leading and trailing gaps filled
+    typed = sc.parse_text("00:00 18\n12:00 22")
+    b2 = sc.baseline_for(starts, typed, L)
+    assert b2[0] == 18 and b2[24] == 22
 
 
-def test_simulate_costs_heating_at_space_price():
+def test_grid_from_states_steps_forward():
+    sc = _load("schedule")
+    start = datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)
+    pts = [(start - timedelta(hours=1), 19.0), (start + timedelta(hours=2), 21.0)]
+    grid = sc.grid_from_states(pts, start, start + timedelta(hours=4))
+    assert [v for _, v in grid] == [19.0] * 4 + [21.0] * 4
+
+
+def test_planner_plans_around_a_setback_baseline():
     core = _load("hpf_core")
     p = core.Params()
-    n = 8
-    base = dict(start=datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc), step_min=30, t_out=[2.0] * n, wind_ms=[3.0] * n,
-                solar_idx=[0.0] * n, pv_kw=[0.0] * n, ti0=19.0, tank0=50.0)
-    hi = core.Inputs(price_c=[40.0] * n, **base)
-    lo = core.Inputs(price_c=[40.0] * n, price_space_c=[20.0] * n, **base)
-    a = core.simulate(p, hi, [20.8] * n, [])
-    b = core.simulate(p, lo, [20.8] * n, [])
-    assert b.energy_kwh == a.energy_kwh and b.cost_c < a.cost_c
-    assert abs(b.cost_c - a.cost_c / 2) < 1e-6          # no DHW charge here, so heating cost halves exactly
+    n = 48
+    base = [19.0 if (k < 10 or 16 <= k < 30) else 21.0 for k in range(n)]
+    kw = dict(start=datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc), step_min=30, t_out=[5.0] * n, wind_ms=[3.0] * n,
+              solar_idx=[0.0] * n, pv_kw=[0.0] * n, price_c=[25.0] * n, ti0=19.0, tank0=48.0)
+    flat = core.plan(p, core.Inputs(**kw))
+    sched = core.plan(p, core.Inputs(setpoint_base=base, **kw))
+    assert flat.baseline_setpoint == p.comfort_target_c and sched.baseline_setpoint == 19.0
+    assert abs(sched.setpoints[0] - 19.0) <= 1.0 and abs(sched.setpoints[20] - 19.0) <= 1.0
+    assert abs(sched.setpoints[12] - 21.0) <= 1.0
+    # the baseline run follows the schedule, so it is not billed a comfort penalty for sitting at 19 overnight
+    assert sched.baseline.comfort_c < core.simulate(p, core.Inputs(**kw), base, None).comfort_c

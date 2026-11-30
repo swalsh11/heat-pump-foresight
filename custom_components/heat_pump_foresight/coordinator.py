@@ -10,14 +10,16 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import hpf_core as core
-from .const import (CONF_DISCOUNT, CONF_EXPORT, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_RATE_PEAK, CONF_TARIFF,
-                    CONF_SPACE_PEAK, CONF_VAT, TARIFF_FIXED, TARIFF_MANUAL, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE,
-                    CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_TANK, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS,
-                    LOG_FILE, STEP_MIN)
-from .gather import _f, build_inputs, manual_tariff
+from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
+                    CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
+                    STEP_MIN, TARIFF_MANUAL)
+from . import schedule as sched
+from .gather import build_inputs, manual_tariff
 from .tariff_compare import compare
 
 _LOGGER = logging.getLogger(__name__)
@@ -35,6 +37,74 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         self.tracker = core.AccuracyTracker(step_min=STEP_MIN)
         self.prev_setpoint: float | None = None
         self.log_path = hass.config.path(LOG_FILE)
+        self.learner = sched.ScheduleLearner()
+        self._store = Store(hass, 1, "heat_pump_foresight_schedule")
+        self._sched_loaded = False
+
+    def _setpoint(self):
+        ent = self.cfg.get(CONF_SETPOINT)
+        st = self.hass.states.get(ent) if ent else None
+        if st is None:
+            return None
+        raw = st.attributes.get("temperature") if ent.startswith("climate.") else st.state
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
+
+    async def _load_schedule(self) -> None:
+        self._sched_loaded = True
+        data = await self._store.async_load()
+        self.learner = sched.ScheduleLearner(data)
+        if self.learner.coverage() >= 0.5:
+            return
+        # Bootstrap from the recorder so learning does not start from nothing.
+        ent = self.cfg.get(CONF_SETPOINT)
+        try:
+            from homeassistant.components.recorder import get_instance, history
+            end = dt_util.utcnow()
+            start = end - timedelta(days=14)
+
+            def job():
+                res = history.get_significant_states(self.hass, start, end, [ent], include_start_time_state=True,
+                                                     significant_changes_only=False, minimal_response=False,
+                                                     no_attributes=False)
+                return res.get(ent, [])
+
+            states = await get_instance(self.hass).async_add_executor_job(job)
+            pts = []
+            for st in states:
+                raw = st.attributes.get("temperature") if ent.startswith("climate.") else st.state
+                try:
+                    pts.append((st.last_updated, float(raw)))
+                except (TypeError, ValueError):
+                    pass
+            self.learner.observe_many(sched.grid_from_states(pts, start, end, dt_util.DEFAULT_TIME_ZONE))
+            _LOGGER.info("schedule bootstrapped from %d recorder states (coverage %.0f%%)", len(pts),
+                         100 * self.learner.coverage())
+        except Exception as ex:  # noqa: BLE001 - learning must never block planning
+            _LOGGER.warning("schedule bootstrap from history failed: %s", ex)
+
+    def _schedule_baseline(self, now_utc, n: int):
+        """-> (setpoint_base or None, label, attrs). Typed wins; learned otherwise."""
+        tz = dt_util.DEFAULT_TIME_ZONE
+        starts = core.slot_starts(now_utc.replace(minute=(now_utc.minute // STEP_MIN) * STEP_MIN, second=0, microsecond=0),
+                                  STEP_MIN, n)
+        attrs: dict = {"mode": self.cfg.get(CONF_SCHED_MODE)}
+        typed = None
+        if self.cfg.get(CONF_SCHED_MODE) == SCHED_TYPED:
+            try:
+                typed = sched.parse_text(self.cfg.get(CONF_SCHED_TEXT) or "")
+            except ValueError as ex:
+                attrs["error"] = str(ex)
+                return None, f"typed schedule invalid: {ex}", attrs
+        base = sched.baseline_for(starts, typed, None if typed else self.learner, tz)
+        attrs.update({"observations": self.learner.n_obs, "coverage": round(self.learner.coverage(), 2),
+                      "next_24h": ([round(v, 1) for v in base[::2]] if base else None),
+                      "current_setpoint": self._setpoint()})
+        if base is None:
+            return None, "flat (no schedule learned yet)", attrs
+        return base, ("typed" if typed else f"learned ({self.learner.n_obs} obs)"), attrs
 
     @callback
     def _retry(self, _now) -> None:
@@ -61,27 +131,24 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         price_state = self.hass.states.get(self.cfg[CONF_PRICE])
         series = (price_state.attributes.get("series") if price_state else None) or []
         forecast = await self._forecast()
-        fixed = None
-        exp = None
+        if not self._sched_loaded:
+            await self._load_schedule()
+        if self.cfg.get(CONF_SCHED_MODE) != SCHED_TYPED:
+            self.learner.observe(dt_util.now(), self._setpoint())
+            await self._store.async_save(self.learner.to_dict())
+        sp_base, sched_label, sched_attrs = self._schedule_baseline(now, HORIZON_SLOTS)
+        tariff, exp = None, None
         mode = self.cfg.get(CONF_TARIFF)
-        if mode == TARIFF_MANUAL:
-            fixed, exp = manual_tariff(self.cfg)
-        elif mode == TARIFF_FIXED:
-            vals = [_f(self._state(k)) for k in (CONF_RATE_DAY, CONF_RATE_PEAK, CONF_RATE_NIGHT, CONF_DISCOUNT, CONF_VAT)]
-            if None not in vals:
-                fixed = tuple(vals)
-            exp = _f(self._state(CONF_EXPORT))
-        self.params = replace(core.Params(), **({"export_c_per_kwh": exp * 100.0} if exp is not None else {}))
+        if mode != "price_series":            # "manual" (and any older value) = typed effective prices
+            tariff, exp = manual_tariff(self.cfg)
+        self.params = replace(core.Params(), **({"export_c_per_kwh": exp} if exp is not None else {}))
         inp, issues = build_inputs(
             now, STEP_MIN, HORIZON_SLOTS,
             self.cfg.get(CONF_LAT) or self.hass.config.latitude,
             self.cfg.get(CONF_LON) or self.hass.config.longitude,
             forecast, series,
             self._state(CONF_INDOOR), self._state(CONF_OUTDOOR), self._state(CONF_TANK),
-            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), fixed,
-            bool(self.cfg.get(CONF_SPACE_PEAK)))
-        if mode in (TARIFF_FIXED, TARIFF_MANUAL) and fixed is None:
-            issues.append("fixed tariff helpers unavailable; using price series")
+            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), tariff, sp_base)
         if inp is None:
             # Inputs are often not ready right after a restart: retry in a minute, not in 30.
             async_call_later(self.hass, 60, self._retry)
@@ -118,6 +185,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             "prediction": (round(sim.ti[-1], 2), {
                 "start": inp.start.isoformat(), "hourly_ti": [round(v, 2) for v in sim.ti[1::2]],
                 "min_ti": round(min(sim.ti), 2), "max_ti": round(max(sim.ti), 2)}),
+            "schedule": (sched_label, sched_attrs),
             "tariff_compare": ((cmp["saving_c"], {"basis": "dynamic series assumed all-in c/kWh; bill stays fixed", **cmp})
                                if cmp else (None, {"reason": "dynamic price series missing or incomplete"})),
             "accuracy": (summ.get("rmse_24h") if summ.get("rmse_24h") is not None else None, dict(summ)),
@@ -126,7 +194,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "baseline_cost_c": round(pl.baseline.cost_c, 1), "plan_starts": sim.starts,
                 "baseline_starts": pl.baseline.starts, "plan_kwh": round(sim.energy_kwh, 2),
                 "baseline_kwh": round(pl.baseline.energy_kwh, 2), "ti_now": inp.ti0,
-                "tank_now": inp.tank0, "tariff": (mode if fixed else "price_series"), "space_peak_as_night": bool(self.cfg.get(CONF_SPACE_PEAK)),
+                "tank_now": inp.tank0, "tariff": "manual" if tariff else "price_series",
                 "price_now_c": round(inp.price_c[0], 2), "export_c": round(self.params.export_c_per_kwh, 2), "calibration": "calibrated" if calibrated else "raw",
                 "updated": now.isoformat()},
         }

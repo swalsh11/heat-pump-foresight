@@ -26,7 +26,8 @@
         "title": "Heat Pump Foresight",
         "menu_options": {
           "sensors": "Sensors",
-          "rates": "Electricity rates"
+          "rates": "Electricity rates",
+          "schedule": "Setpoint schedule"
         }
       },
       "sensors": {
@@ -44,36 +45,47 @@
       },
       "rates": {
         "title": "Electricity rates",
-        "description": "Prices the planner optimises against. Your bill is not changed by this. Hours are local time.",
+        "description": "Enter the price you effectively pay per kWh, including VAT and any discount, and allowing for a battery that covers some loads. Space heating and hot water can differ. Hours are local time. Your bill is not changed by this.",
         "data": {
-          "tariff_mode": "Import price source",
-          "m_rate_day": "Day rate (EUR/kWh, before discount and VAT)",
-          "m_rate_peak": "Peak rate (EUR/kWh)",
-          "m_rate_night": "Night rate (EUR/kWh)",
-          "m_export_eur": "Export rate (EUR/kWh)",
-          "m_discount_pct": "Unit-rate discount (%)",
-          "m_vat_pct": "VAT (%)",
+          "tariff_mode": "Price source",
+          "heat_day_c": "Space heating, day rate (c/kWh you effectively pay)",
+          "heat_peak_c": "Space heating, peak rate (c/kWh)",
+          "heat_night_c": "Space heating, night rate (c/kWh)",
+          "dhw_day_c": "Hot water, day rate (c/kWh)",
+          "dhw_peak_c": "Hot water, peak rate (c/kWh)",
+          "dhw_night_c": "Hot water, night rate (c/kWh)",
+          "export_c": "Export rate (c/kWh)",
           "m_night_start_h": "Night starts (hour, local)",
           "m_night_end_h": "Night ends (hour, local)",
           "m_peak_start_h": "Peak starts (hour, local)",
-          "m_peak_end_h": "Peak ends (hour, local)",
-          "rate_day_entity": "Day rate helper (used by 'Rates from helpers')",
-          "rate_peak_entity": "Peak rate helper",
-          "rate_night_entity": "Night rate helper",
-          "discount_entity": "Discount helper",
-          "vat_entity": "VAT helper",
-          "export_rate_entity": "Export rate helper",
-          "space_peak_as_night": "Space heating pays the night rate at peak (a battery covers it; hot water still pays peak)"
+          "m_peak_end_h": "Peak ends (hour, local)"
+        }
+      },
+      "schedule": {
+        "title": "Setpoint schedule",
+        "description": "Foresight plans around the heat pump's own schedule (setbacks) instead of a flat setpoint. Choose 'Learn it' to learn it from the room setpoint entity over a week or two, or 'Type it in' and give one line per change, 'HH:MM temperature', same every day; each line holds until the next. {error}",
+        "data": {
+          "schedule_mode": "Where the room-setpoint schedule comes from",
+          "setpoint_entity": "Room setpoint entity (the heat pump's current room setpoint)",
+          "schedule_text": "Typed schedule (one line per change, e.g. 05:00 21)"
         }
       }
+    },
+    "error": {
+      "bad_schedule": "Could not read the typed schedule: {error}"
     }
   },
   "selector": {
     "tariff_mode": {
       "options": {
-        "manual": "Enter rates here",
-        "fixed": "Rates from helper entities",
+        "manual": "Enter prices here",
         "price_series": "Dynamic price series sensor"
+      }
+    },
+    "schedule_mode": {
+      "options": {
+        "learn": "Learn it from the room setpoint",
+        "typed": "Type it in"
       }
     }
   }

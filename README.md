@@ -29,13 +29,34 @@ unit's own heat meter, which is **not independently verified** — see
 [anti-cycling REVIEW.md finding 15](https://github.com/swalsh11/heat-pump-anti-cycling/blob/main/REVIEW.md).
 Phase 0 below resolves it before the model is trusted.
 
-## Tariffs and the dynamic-tariff shadow
+## Prices
 
-Planning prices come from your fixed day/night/peak rates (discount and VAT applied). Set them under **Configure > Electricity rates**: type the rates in directly (with your own night and peak hours and export rate), or point at helper entities, or use a dynamic price series. Separately, a second
-planning pass prices the same house on the dynamic price series and publishes `sensor.hpf_shadow_tariff_compare`:
-the money saved over the 24 h horizon by being on the dynamic tariff (positive = dynamic cheaper), with both plans'
-costs in its attributes. It changes nothing; your bill stays on the fixed tariff. The series is assumed to be an
-all-in c/kWh price.
+Under **Configure > Electricity rates** type the price you effectively pay, in c/kWh including VAT and any discount, for
+**space heating** and for **hot water** separately, in each of the day, peak and night bands (so a battery that covers
+your heating at peak can be reflected simply by entering that lower price), plus the export rate and the band hours.
+Or use a dynamic price series sensor.
+
+Separately, a second planning pass prices the same house on the dynamic price series and publishes
+`sensor.hpf_shadow_tariff_compare`: the money saved over the 24 h horizon by being on the dynamic tariff (positive =
+dynamic cheaper). It changes nothing; your bill is not affected. The series is assumed to be an all-in c/kWh price.
+
+## Setpoint schedule
+
+Foresight plans around the heat pump's own room-setpoint schedule (setbacks and all) instead of a flat target. Under
+**Configure > Setpoint schedule** choose either:
+
+- **Learn it**: it watches the room-setpoint entity (default `climate.altherma_room_temperature`), seeds itself from
+  the last 14 days of recorder history, and keeps the last 8 observations per weekday and half hour.
+- **Type it in**: one line per change, `HH:MM temperature`, the same every day; each line holds until the next:
+
+```
+05:00 21
+08:00 19
+15:00 21
+22:00 19
+```
+
+`sensor.hpf_shadow_schedule` shows which is in use and the next 24 hours of setpoints.
 
 ## Install (Home Assistant Marketplace)
 

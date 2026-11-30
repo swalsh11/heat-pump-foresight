@@ -99,6 +99,10 @@ class Inputs:
     # costed at this and DHW energy at price_c. Use it when a battery effectively supplies the heating
     # load at a cheaper rate than the grid tariff, but does not cover hot-water charges.
     price_space_c: Optional[List[float]] = None
+    # Optional per-slot BASELINE room setpoint (e.g. the heat pump's own schedule with its setbacks). The
+    # comfort band, the baseline run and the planner's +-K moves are all taken around it. None = flat
+    # Params.comfort_target_c.
+    setpoint_base: Optional[List[float]] = None
 
     @property
     def n(self) -> int:
@@ -229,8 +233,6 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
     res = SimResult([], [], [], [], [], [])
     starts_set = set(dhw_starts) if dhw_starts is not None else None
     charging, charge_len = False, 0
-    lo = p.comfort_target_c - p.comfort_band_c
-    hi = p.comfort_target_c + p.comfort_band_c
     prev_sp = prev_setpoint if prev_setpoint is not None else setpoints[0]
     cop_ref_sum = 0.0
     for k in range(n):
@@ -311,7 +313,8 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
         if tflow > 0:
             res.cop_c += p.w_cop_c_per_k_h * max(0.0, tflow - p.flow_min_c) * dt
         res.move_c += p.w_move_c_per_k * dsp
-        v = max(0.0, lo - ti, ti - hi)
+        base_k = inp.setpoint_base[k] if inp.setpoint_base is not None else p.comfort_target_c
+        v = max(0.0, base_k - p.comfort_band_c - ti, ti - (base_k + p.comfort_band_c))
         res.comfort_c += p.w_comfort_c_per_k2h * v * v * dt
         tv = max(0.0, p.tank_min_c - tank)
         res.tank_c += p.w_tank_c_per_k2h * tv * tv * dt
@@ -323,8 +326,9 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
     # (or costs) the energy to restore it, at mean price / typical COP.
     mean_price = sum(inp.price_c) / max(1, n)
     mean_price_sp = (sum(inp.price_space_c) / max(1, n)) if inp.price_space_c is not None else mean_price
-    cop_typ = carnot_cop(p.comfort_target_c + 10, sum(inp.t_out) / n, p.eta_space, p)
-    res.terminal_c += (p.comfort_target_c - ti) * p.c_kwh_per_k * mean_price_sp / cop_typ
+    cop_typ = carnot_cop((inp.setpoint_base[-1] if inp.setpoint_base is not None else p.comfort_target_c) + 10, sum(inp.t_out) / n, p.eta_space, p)
+    tgt_end = inp.setpoint_base[-1] if inp.setpoint_base is not None else p.comfort_target_c
+    res.terminal_c += (tgt_end - ti) * p.c_kwh_per_k * mean_price_sp / cop_typ
     cop_t = carnot_cop(p.tank_set_c + p.dhw_hot_offset_k, sum(inp.t_out) / n, p.eta_dhw, p)
     res.terminal_c += (p.tank_set_c - tank) * p.tank_c_kwh_per_k * mean_price / cop_t
     return res
@@ -370,11 +374,12 @@ def plan(p: Params, inp: Inputs, prev_setpoint: Optional[float] = None,
     n = inp.n
     bs = max(1, block_min // inp.step_min)
     nb = math.ceil(n / bs)
-    base_sp = p.comfort_target_c
-    levels = [base_sp + d for d in p.setpoint_levels_k]
-    baseline = simulate(p, inp, [base_sp] * n, None, prev_setpoint)
+    base_list = list(inp.setpoint_base) if inp.setpoint_base is not None else [p.comfort_target_c] * n
+    base_sp = base_list[0]
+    block_base = [base_list[min(b * bs, n - 1)] for b in range(nb)]
+    baseline = simulate(p, inp, base_list, None, prev_setpoint)
 
-    blocks = [base_sp] * nb
+    blocks = list(block_base)
     # DHW candidates: none, or one/two charges on a 1 h grid (slot starts)
     grid = list(range(0, n, max(1, 60 // inp.step_min)))
     min_gap = max(1, 180 // inp.step_min)        # charges at least 3 h apart
@@ -413,7 +418,7 @@ def plan(p: Params, inp: Inputs, prev_setpoint: Optional[float] = None,
         # space blocks given DHW plan
         for b in range(nb):
             cur = blocks[b]
-            for lv in levels:
+            for lv in [block_base[b] + d for d in p.setpoint_levels_k]:
                 if lv == cur:
                     continue
                 blocks[b] = lv
