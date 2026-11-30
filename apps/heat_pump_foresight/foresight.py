@@ -75,7 +75,7 @@ class HeatPumpForesight(hass.Hass):
     def _forecast(self):
         try:
             r = self.call_service("weather/get_forecasts", entity_id=self.cfg["weather_entity"],
-                                  type="hourly", return_result=True)
+                                  type="hourly")
             res = r.get("result", r) if isinstance(r, dict) else {}
             res = res.get("response", res)
             return res[self.cfg["weather_entity"]]["forecast"]
