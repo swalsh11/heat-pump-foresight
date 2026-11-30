@@ -1,0 +1,13 @@
+{
+  "domain": "heat_pump_foresight",
+  "name": "Heat Pump Foresight",
+  "codeowners": ["@swalsh11"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/swalsh11/heat-pump-foresight",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/swalsh11/heat-pump-foresight/issues",
+  "requirements": [],
+  "version": "0.4.0"
+}

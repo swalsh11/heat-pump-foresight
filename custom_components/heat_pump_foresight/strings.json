@@ -1,0 +1,7 @@
+{
+  "config": {
+    "step": {"user": {"title": "Heat Pump Foresight (shadow mode)", "description": "Choose the sensors the planner reads. It never controls anything in this version.", "data": {"indoor_entity": "Indoor temperature sensor", "outdoor_entity": "Outdoor temperature sensor", "tank_entity": "DHW tank temperature sensor", "weather_entity": "Weather entity (hourly forecast)", "price_entity": "Electricity price series sensor (attribute: series)", "pv_today_entity": "PV forecast today (kWh)", "pv_tomorrow_entity": "PV forecast tomorrow (kWh)", "flow_scale_entity": "Flow-rate calibration helper (optional)"}}},
+    "abort": {"already_configured": "Already configured."}
+  },
+  "options": {"step": {"init": {"title": "Heat Pump Foresight", "data": {"indoor_entity": "Indoor temperature sensor", "outdoor_entity": "Outdoor temperature sensor", "tank_entity": "DHW tank temperature sensor", "weather_entity": "Weather entity (hourly forecast)", "price_entity": "Electricity price series sensor (attribute: series)", "pv_today_entity": "PV forecast today (kWh)", "pv_tomorrow_entity": "PV forecast tomorrow (kWh)", "flow_scale_entity": "Flow-rate calibration helper (optional)"}}}}
+}

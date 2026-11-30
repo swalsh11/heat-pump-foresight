@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "apps" / "heat_pump_foresight"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "heat_pump_foresight"))
 import hpf_core as core  # noqa: E402
 
 SERIES = {

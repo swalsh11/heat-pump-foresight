@@ -29,6 +29,16 @@ unit's own heat meter, which is **not independently verified** — see
 [anti-cycling REVIEW.md finding 15](https://github.com/swalsh11/heat-pump-anti-cycling/blob/main/REVIEW.md).
 Phase 0 below resolves it before the model is trusted.
 
+## Install (Home Assistant Marketplace)
+
+Requires Home Assistant 2026.11 or newer (the built-in Marketplace).
+
+1. Settings > Marketplace > **Add from link**, enter `swalsh11/heat-pump-foresight`.
+2. Open it and select **Install**, then restart Home Assistant.
+3. Settings > Devices & services > **Add integration** > *Heat Pump Foresight* and pick your sensors.
+
+It is a shadow-mode integration: it publishes `sensor.hpf_shadow_*` and never controls anything. Older versions ran as an AppDaemon app; the Marketplace does not install apps, so it is now a custom integration.
+
 ## Relationship to the other projects
 
 - **[heat-pump-anti-cycling](https://github.com/swalsh11/heat-pump-anti-cycling)** —

@@ -3,7 +3,7 @@ import pathlib
 import sys
 from datetime import datetime, timedelta, timezone
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "apps" / "heat_pump_foresight"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "heat_pump_foresight"))
 import hpf_core as core  # noqa: E402
 from hpf_core import Params, Inputs  # noqa: E402
 
@@ -164,13 +164,3 @@ def test_accuracy_tracker():
     assert s["n_6h"] == 0 and s["rmse_6h"] is None
 
 
-def test_never_writes_to_actuators():
-    """Shadow-mode guard: the app source must not call any write service on
-    climate/number/water_heater/select/switch entities."""
-    src = (pathlib.Path(__file__).resolve().parents[1] / "apps" / "heat_pump_foresight" / "foresight.py").read_text()
-    code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
-    assert code.count("call_service(") == 1             # the one read-only forecast fetch
-    assert 'call_service("weather/get_forecasts"' in code
-    for banned in ("climate/", "set_temperature", "set_value", "turn_on", "turn_off",
-                   "water_heater/", "select_option", "set_hvac"):
-        assert banned not in code

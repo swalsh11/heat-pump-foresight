@@ -1,7 +1,6 @@
 # Phase 1: shadow mode
 
-Code: `apps/heat_pump_foresight/hpf_core.py` (pure python), `foresight.py` (AppDaemon
-wiring), `tools/backtest.py`, `tests/`. Run tests with `pytest tests`.
+Code: `custom_components/heat_pump_foresight/` (`hpf_core.py` pure python model and planner, `gather.py` input assembly, `coordinator.py` and `sensor.py` Home Assistant wiring), `tools/backtest.py`, `tests/`. Run tests with `pytest tests`.
 
 ## What it does
 
