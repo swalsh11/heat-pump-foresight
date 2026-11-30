@@ -27,7 +27,8 @@
         "menu_options": {
           "sensors": "Sensors",
           "rates": "Electricity rates",
-          "schedule": "Setpoint schedule"
+          "schedule": "Setpoint schedule",
+          "house": "House (BER and internal gains)"
         }
       },
       "sensors": {
@@ -69,10 +70,20 @@
           "setpoint_entity": "Room setpoint entity (the heat pump's current room setpoint)",
           "schedule_text": "Typed schedule (one line per change, e.g. 05:00 21)"
         }
+      },
+      "house": {
+        "title": "House",
+        "description": "Reference BER/DEAP figures and the useful internal gains (appliances and people). Gains are 24 comma-separated watts by local hour (00 to 23); blank means a flat 650 W. The model's fitted heat loss is shown next to the BER figure on the status sensor. {error}",
+        "data": {
+          "ber_hli": "BER heat loss indicator (W/K per m2)",
+          "floor_area_m2": "Floor area (m2)",
+          "internal_gains_w": "Useful internal gains, 24 values in W by local hour"
+        }
       }
     },
     "error": {
-      "bad_schedule": "Could not read the typed schedule: {error}"
+      "bad_schedule": "Could not read the typed schedule: {error}",
+      "bad_gains": "Could not read the gains: {error}"
     }
   },
   "selector": {

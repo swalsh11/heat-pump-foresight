@@ -17,9 +17,9 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from . import hpf_core as core
 from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
                     CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
-                    STEP_MIN, TARIFF_MANUAL)
+                    STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS)
 from . import schedule as sched
-from .gather import _f as _num, build_inputs, manual_tariff
+from .gather import _f as _num, build_inputs, manual_tariff, parse_gains
 from .tariff_compare import compare
 
 _LOGGER = logging.getLogger(__name__)
@@ -207,7 +207,15 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         mode = self.cfg.get(CONF_TARIFF)
         if mode != "price_series":            # "manual" (and any older value) = typed effective prices
             tariff, exp = manual_tariff(self.cfg)
-        self.params = replace(core.Params(), **({"export_c_per_kwh": exp} if exp is not None else {}))
+        try:
+            gains = parse_gains(self.cfg.get(CONF_GAINS) or "")
+        except ValueError as ex:
+            _LOGGER.warning("internal gains setting ignored: %s", ex)
+            gains = parse_gains("")
+        self.params = replace(core.Params(), internal_gain_w_by_hour=gains,
+                              ber_hli_w_per_k_m2=float(self.cfg.get(CONF_BER_HLI) or 2.0),
+                              floor_area_m2=float(self.cfg.get(CONF_FLOOR_AREA) or 100.0),
+                              **({"export_c_per_kwh": exp} if exp is not None else {}))
         await self._update_mass(now, _num(self._state(CONF_INDOOR)), _num(self._state(CONF_OUTDOOR)))
         inp, issues = build_inputs(
             now, STEP_MIN, HORIZON_SLOTS,
@@ -261,7 +269,12 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "baseline_cost_c": round(pl.baseline.cost_c, 1), "plan_starts": sim.starts,
                 "baseline_starts": pl.baseline.starts, "plan_kwh": round(sim.energy_kwh, 2),
                 "baseline_kwh": round(pl.baseline.energy_kwh, 2), "ti_now": inp.ti0,
-                "tank_now": inp.tank0, "fabric_temp": round(self.tm, 2) if self.tm is not None else None, "tariff": "manual" if tariff else "price_series",
+                "tank_now": inp.tank0, "ber_ua_w_per_k": round(core.ber_ua_w_per_k(self.params), 1),
+                "model_ua_w_per_k": round(core.model_ua_w_per_k(self.params), 1),
+                "model_over_ber": round(core.model_ua_w_per_k(self.params) / max(1.0, core.ber_ua_w_per_k(self.params)), 2),
+                "design_loss_kw_model_at_minus3c": round(core.model_ua_w_per_k(self.params) * 24 / 1000.0, 2),
+                "design_loss_kw_ber_at_minus3c": round(core.ber_ua_w_per_k(self.params) * 24 / 1000.0, 2),
+                "mean_internal_gain_w": round(sum(self.params.internal_gain_w_by_hour) / 24.0), "fabric_temp": round(self.tm, 2) if self.tm is not None else None, "tariff": "manual" if tariff else "price_series",
                 "price_now_c": round(inp.price_c[0], 2), "export_c": round(self.params.export_c_per_kwh, 2), "calibration": "calibrated" if calibrated else "raw",
                 "updated": now.isoformat()},
         }

@@ -203,3 +203,20 @@ def test_east_west_solar_proxy_shape():
     dec = datetime(2026, 12, 21, 11, 0, tzinfo=timezone.utc)
     assert core.solar_index_ew(dec, 0, 51.9, -8.5) < 0.4 * max(idx.values())    # little winter gain
     assert core.solar_index_ew(day.replace(hour=8), 100, 51.9, -8.5) < core.solar_index_ew(day.replace(hour=8), 0, 51.9, -8.5)
+
+
+def test_parse_gains_and_ber_reference():
+    g = _load("gather")
+    core = _load("hpf_core")
+    assert g.parse_gains("") == (650.0,) * 24
+    vals = ",".join(str(100 + i) for i in range(24))
+    assert g.parse_gains(vals)[5] == 105.0
+    for bad in ("1,2,3", ",".join(["9999"] * 24)):
+        try:
+            g.parse_gains(bad)
+            assert False, bad
+        except ValueError:
+            pass
+    p = core.Params(ber_hli_w_per_k_m2=2.0, floor_area_m2=100.0)
+    assert core.ber_ua_w_per_k(p) == 200.0
+    assert 100 < core.model_ua_w_per_k(p) < 260      # fitted loss is a plausible house loss coefficient

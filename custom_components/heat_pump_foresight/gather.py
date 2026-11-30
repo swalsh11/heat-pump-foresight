@@ -111,3 +111,18 @@ def manual_tariff(cfg: Dict[str, Any]) -> Tuple[Dict[str, Any], float]:
          "night": (int(m["m_night_start_h"]), int(m["m_night_end_h"])),
          "peak": (int(m["m_peak_start_h"]), int(m["m_peak_end_h"]))}
     return t, float(m["export_c"])
+
+
+def parse_gains(text: str, default: float = 650.0) -> Tuple[float, ...]:
+    """'w0, w1, ... w23' (watts of useful internal gain by local hour) -> 24 floats. Blank = flat default.
+    Raises ValueError if the text is not 24 numbers between 0 and 5000."""
+    t = (text or "").replace("\n", ",").replace(";", ",")
+    vals = [x.strip() for x in t.split(",") if x.strip()]
+    if not vals:
+        return (default,) * 24
+    if len(vals) != 24:
+        raise ValueError(f"expected 24 numbers, got {len(vals)}")
+    out = tuple(float(v) for v in vals)
+    if any(not 0 <= v <= 5000 for v in out):
+        raise ValueError("each value must be between 0 and 5000 W")
+    return out

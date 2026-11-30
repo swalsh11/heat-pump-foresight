@@ -64,7 +64,11 @@ def main():
     ap.add_argument("--outdoor", required=True)
     ap.add_argument("--heat", required=True)
     ap.add_argument("--tank", required=True)
+    ap.add_argument("--gains", default="", help="24 comma-separated useful internal gains in W by local hour (optional)")
     a = ap.parse_args()
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Europe/Dublin")
+    gains = [float(x) for x in a.gains.split(",")] if a.gains else []
     ids = [a.room, *a.room_extra, a.outdoor, a.heat, a.tank]
     res = asyncio.run(fetch(ids, a.start + "T00:00:00+00:00", a.end + "T00:00:00+00:00"))
     R = {k: v for k, v in series(res, [a.room, *a.room_extra]).items() if 12 <= v <= 30}
@@ -109,7 +113,10 @@ def main():
                 seg = None
                 break
             dhw = k in TK and k + 1 in TK and (TK[k + 1] - TK[k]) >= 0.5 and Pf[k] >= 2500
-            seg.append([k, Rf[k], Of[k], 0.0 if dhw else Pf[k] / 1000.0, sol(k)])
+            row = [k, Rf[k], Of[k], 0.0 if dhw else Pf[k] / 1000.0, sol(k)]
+            if gains:
+                row.append(gains[datetime.fromtimestamp(k * 3600 + 1800, tz).hour] / 1000.0)
+            seg.append(row)
         if seg:
             recs.append(seg)
     json.dump(recs, open(a.out, "w"))

@@ -17,6 +17,9 @@ CONF_SCHED_MODE = "schedule_mode"
 CONF_SCHED_TEXT = "schedule_text"
 SCHED_LEARN = "learn"
 SCHED_TYPED = "typed"
+CONF_BER_HLI = "ber_hli"
+CONF_FLOOR_AREA = "floor_area_m2"
+CONF_GAINS = "internal_gains_w"
 CONF_LAT = "lat"
 CONF_LON = "lon"
 
@@ -38,6 +41,9 @@ DEFAULTS = {
     CONF_SETPOINT: "climate.altherma_room_temperature",
     CONF_SCHED_MODE: SCHED_LEARN,
     CONF_SCHED_TEXT: "",
+    CONF_BER_HLI: 2.0,          # placeholder: your BER/DEAP heat loss indicator, W/K/m2
+    CONF_FLOOR_AREA: 100.0,     # placeholder: your floor area, m2
+    CONF_GAINS: "",             # 24 comma-separated W by local hour; blank = flat 650 W
 }
 
 # Effective prices (Options > Electricity rates), cents/kWh INCLUDING VAT and any discount: what you

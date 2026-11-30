@@ -53,7 +53,9 @@ Solar gain is modelled for east- and west-facing glazing (the house has a shaded
 
 It beats holding the temperature from about 3 hours to 12 hours and is worse at 24 hours. The fast time constant and
 the total heat loss (about 146 W/K) are well determined; the split between the two nodes and the slow time constant
-are not. The fabric temperature is not measured: the integration tracks it from the room and outdoor history and shows
+are not. Under **Configure > House** enter your BER heat loss indicator and floor area (shown next to the model's fitted loss on the status sensor: `ber_ua_w_per_k`, `model_ua_w_per_k`, `model_over_ber`) and the useful internal gains from appliances and people by hour. On the reference house the BER figure is about 256 W/K and the fitted loss with useful gains of about 0.65 kW is about 187 W/K (73% of BER); the data cannot separate loss from gains, so treat the loss as a range.
+
+The fabric temperature is not measured: the integration tracks it from the room and outdoor history and shows
 it as `fabric_temp` on the status sensor. One 16-day run in April 2025 was excluded because its energy balance was
 inconsistent (about 5 times more heat than the temperatures can explain), probably a heat-meter problem.
 

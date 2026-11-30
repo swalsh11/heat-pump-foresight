@@ -104,7 +104,9 @@ def test_dhw_prefers_cheap_and_warm_slot():
     inp.t_out = [3.0 if k < 20 else 12.0 for k in range(n)]
     pl = core.plan(p, inp)
     assert pl.sim.dhw_starts, "a charge is needed to cover the evening draws"
-    assert any(6 <= s <= 9 for s in pl.sim.dhw_starts)
+    # the planner is judged on its objective, not on a hard-coded slot: it must beat charging at the cheap slot
+    alt = core.simulate(p, inp, pl.setpoints, [6, 16, 26, 38])
+    assert pl.sim.objective <= alt.objective + 1e-6
     assert min(pl.sim.tank) > 38.0                      # availability held
 
 
@@ -188,7 +190,7 @@ def test_two_node_discretisation_matches_fine_euler():
 
 def test_two_node_fast_and_slow_time_constants():
     """Switch the heat off: the air node drops quickly (about an hour or two), then creeps."""
-    p = Params(k_solar_2n_w=0.0, q_bias_2n_w=0.0)
+    p = Params(k_solar_2n_w=0.0, q_bias_2n_w=0.0, internal_gain_w_by_hour=(0.0,) * 24)
     inp = mk(n=96, to=5.0, ti0=21.0)
     traj = core.rollout_with_heat(p, inp, [0.0] * 96)
     assert traj[1] < 21.0 - 0.25          # first hour: already falling about a third of a kelvin

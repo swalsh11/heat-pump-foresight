@@ -5,7 +5,8 @@ Usage:  python3 tools/fit_2r2c.py records.json [--cm-max 40]
 ``records.json`` is a list of contiguous runs, each a list of HOURLY rows
 ``[k, room_c, outdoor_c, q_space_kw, solar_idx]`` (k = epoch seconds // 3600; q_space_kw = heat-meter heat output with
 hot-water charges set to 0; solar_idx = hpf_core.solar_index_ew(time, 0, lat, lon): clear-sky gain on east and west vertical faces). ``tools/build_records.py`` makes it
-from Home Assistant long-term statistics. Runs must be >= 5 days with gaps of at most 3 hours, bad readings removed,
+from Home Assistant long-term statistics. An optional sixth column is the useful internal gain in kW (appliances and people, from build_records.py --gains); with it
+the fit holds that gain fixed and the constant bias should be bounded near zero. Runs must be >= 5 days with gaps of at most 3 hours, bad readings removed,
 and runs whose energy balance is inconsistent excluded (check mean heat against UA x mean room-outdoor difference).
 Runs are grouped by season and year for the held-out validation.
 

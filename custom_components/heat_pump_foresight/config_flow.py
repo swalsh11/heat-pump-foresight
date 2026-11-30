@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.helpers import selector
 
 from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_TANK,
-                    CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, CONF_TARIFF, CONF_WEATHER, DEFAULTS, DOMAIN, MANUAL_DEFAULTS, SCHED_LEARN, SCHED_TYPED, TARIFF_MANUAL, TARIFF_SERIES)
+                    CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, CONF_TARIFF, CONF_WEATHER, DEFAULTS, DOMAIN, MANUAL_DEFAULTS, SCHED_LEARN, SCHED_TYPED, TARIFF_MANUAL, TARIFF_SERIES)
 
 HOUR_KEYS = ("m_night_start_h", "m_night_end_h", "m_peak_start_h", "m_peak_end_h")
 
@@ -55,6 +55,15 @@ def _schedule_schema(cur: dict) -> vol.Schema:
     })
 
 
+def _house_schema(cur: dict) -> vol.Schema:
+    return vol.Schema({
+        vol.Required(CONF_BER_HLI, default=float(cur.get(CONF_BER_HLI, DEFAULTS[CONF_BER_HLI]))): _num(0, 10),
+        vol.Required(CONF_FLOOR_AREA, default=float(cur.get(CONF_FLOOR_AREA, DEFAULTS[CONF_FLOOR_AREA]))): _num(10, 1000),
+        vol.Optional(CONF_GAINS, description={"suggested_value": cur.get(CONF_GAINS, "")}):
+            selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+    })
+
+
 class ForesightConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -75,7 +84,7 @@ class ForesightOptionsFlow(OptionsFlow):
         return {**self.config_entry.data, **self.config_entry.options}
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["sensors", "rates", "schedule"])
+        return self.async_show_menu(step_id="init", menu_options=["sensors", "rates", "schedule", "house"])
 
     async def async_step_sensors(self, user_input=None):
         if user_input is not None:
@@ -103,4 +112,16 @@ class ForesightOptionsFlow(OptionsFlow):
             return self.async_show_form(step_id="schedule", data_schema=_schedule_schema({**self._cur(), **user_input}),
                                         errors=errors, description_placeholders={"error": self._sched_err})
         return self.async_show_form(step_id="schedule", data_schema=_schedule_schema(self._cur()),
+                                    description_placeholders={"error": ""})
+
+    async def async_step_house(self, user_input=None):
+        if user_input is not None:
+            from .gather import parse_gains
+            try:
+                parse_gains(user_input.get(CONF_GAINS) or "")
+            except ValueError as ex:
+                return self.async_show_form(step_id="house", data_schema=_house_schema({**self._cur(), **user_input}),
+                                            errors={"base": "bad_gains"}, description_placeholders={"error": str(ex)})
+            return self.async_create_entry(data={**self.config_entry.options, **user_input})
+        return self.async_show_form(step_id="house", data_schema=_house_schema(self._cur()),
                                     description_placeholders={"error": ""})

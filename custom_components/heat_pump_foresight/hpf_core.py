@@ -52,17 +52,24 @@ class Params:
     k_wind_w_per_k_per_ms: float = 0.0     # to fit; 0 until residuals demand it
     k_solar_w: float = 0.0                 # W of gain at solar index 1.0 (to fit)
     q_int_w: float = 0.0                   # internal gains (to fit)
-    # --- two-node building model: hourly fit over 366 days (13 runs, Feb 2025 - Nov 2026), validated by
-    # leaving out each of 7 periods in turn (tools/fit_2r2c.py). Ca sits on its upper bound (6) and Cm is capped
-    # at 40: the fast time constant (~1.5 h) and the total loss (~150 W/K) are well determined, the split is not.
+    # --- two-node building model: hourly fit over 366 days (13 runs, Feb 2025 - Nov 2026) with the useful
+    # internal gains (appliances, people) held at their estimated values, validated by leaving out each of 7
+    # seasonal periods in turn (tools/fit_2r2c.py). Ca sits on its upper bound (6) and Cm is capped at 40: the fast
+    # time constant (~1.5 h) is well determined, the split between the nodes is not.
     two_node: bool = True
     ca_kwh_per_k: float = 6.0              # air + radiators + furnishings: fast node
     cm_kwh_per_k: float = 40.0             # fabric: slow node (poorly identified, capped)
-    r_am_k_per_kw: float = 0.2966          # air <-> mass
-    r_ao_k_per_kw: float = 10.421          # air -> outdoors (ventilation, glazing)
-    r_mo_k_per_kw: float = 21.078          # mass -> outdoors
-    k_solar_2n_w: float = 3667.0           # W of gain per unit east-west solar index (clear sky); small in winter
-    q_bias_2n_w: float = 43.0             # constant gain: absorbs heat-meter scale and internal gains
+    r_am_k_per_kw: float = 0.2929          # air <-> mass
+    r_ao_k_per_kw: float = 8.841           # air -> outdoors (ventilation, glazing)
+    r_mo_k_per_kw: float = 13.210          # mass -> outdoors
+    k_solar_2n_w: float = 1465.0           # W of gain per unit east-west solar index (clear sky); small in winter
+    q_bias_2n_w: float = 0.0               # constant extra gain (0: the gains below are explicit)
+    # Useful internal gains (appliances and people), W by local hour of day. Placeholder: flat 650 W; enter your own
+    # in Configure > House (e.g. 0.65 x the rest-of-house electricity plus about 4 people).
+    internal_gain_w_by_hour: Tuple[float, ...] = (650.0,) * 24
+    # Reference only: the BER/DEAP heat loss indicator and floor area (HLI x area = calculated loss coefficient).
+    ber_hli_w_per_k_m2: float = 2.0
+    floor_area_m2: float = 100.0
     # --- plant ---
     q_min_kw: float = 1.8                  # ASSUMPTION: turndown floor of the 6 kW unit
     q_max_kw: float = 6.0
@@ -320,6 +327,15 @@ def _disc_for(p: "Params", dt_h: float):
     return _disc2(p.ca_kwh_per_k, p.cm_kwh_per_k, p.r_am_k_per_kw, p.r_ao_k_per_kw, p.r_mo_k_per_kw, dt_h)
 
 
+def model_ua_w_per_k(p: "Params") -> float:
+    """Steady-state heat loss coefficient of the two-node model (W/K): air->outdoors plus air->mass->outdoors."""
+    return 1000.0 * (1.0 / p.r_ao_k_per_kw + 1.0 / (p.r_am_k_per_kw + p.r_mo_k_per_kw))
+
+
+def ber_ua_w_per_k(p: "Params") -> float:
+    return p.ber_hli_w_per_k_m2 * p.floor_area_m2
+
+
 def mass_steady(p: "Params", ta: float, to: float) -> float:
     """Mass-node temperature if the fabric were in equilibrium with the air and the outdoors."""
     return (ta / p.r_am_k_per_kw + to / p.r_mo_k_per_kw) / (1 / p.r_am_k_per_kw + 1 / p.r_mo_k_per_kw)
@@ -366,11 +382,11 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
     for k in range(n):
         to = inp.t_out[k]
         loss_kw_per_k = (p.ua_w_per_k + p.k_wind_w_per_k_per_ms * inp.wind_ms[k]) / 1000.0
+        hour = _local_hour(inp.start, k, inp.step_min)
         if two:
-            gain_kw = (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w) / 1000.0
+            gain_kw = (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w + p.internal_gain_w_by_hour[hour]) / 1000.0
         else:
             gain_kw = (p.k_solar_w * inp.solar_idx[k] + p.q_int_w) / 1000.0
-        hour = _local_hour(inp.start, k, inp.step_min)
         draw = p.dhw_draw_kwh_by_hour[hour] * dt
 
         # ---- DHW decision ----
@@ -485,7 +501,8 @@ def rollout_with_heat(p: Params, inp: Inputs, q_space_kw: Sequence[float]) -> Li
         E, Bd = _disc_for(p, dt)
         tm = inp.tm0 if inp.tm0 is not None else mass_steady(p, ti, inp.t_out[0])
         for k in range(inp.n):
-            u0 = q_space_kw[k] + (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w) / 1000.0
+            hour = _local_hour(inp.start, k, inp.step_min)
+            u0 = q_space_kw[k] + (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w + p.internal_gain_w_by_hour[hour]) / 1000.0
             ti, tm = (E[0][0] * ti + E[0][1] * tm + Bd[0][0] * u0 + Bd[0][1] * inp.t_out[k],
                       E[1][0] * ti + E[1][1] * tm + Bd[1][0] * u0 + Bd[1][1] * inp.t_out[k])
             out.append(ti)
