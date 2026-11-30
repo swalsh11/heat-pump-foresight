@@ -1,6 +1,6 @@
 # Phase 1: shadow mode
 
-Code: `apps/heat_pump_foresight/hpf_hpf_core.py` (pure python), `foresight.py` (AppDaemon
+Code: `apps/heat_pump_foresight/hpf_core.py` (pure python), `foresight.py` (AppDaemon
 wiring), `tools/backtest.py`, `tests/`. Run tests with `pytest tests`.
 
 ## What it does
