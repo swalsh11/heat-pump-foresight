@@ -59,7 +59,7 @@ class HeatPumpForesight(hass.Hass):
         self.tracker = core.AccuracyTracker(step_min=self.cfg["step_min"])
         self.prev_setpoint = None
         self.log("heat-pump-foresight SHADOW mode starting (no actuator writes by design)")
-        self.run_in(10, self._tick)
+        self.run_in(self._tick, 10)
         now = self.datetime()
         first = now.replace(second=0, microsecond=0) + timedelta(minutes=(30 - now.minute % 30))
         self.run_every(self._tick, first, self.cfg["step_min"] * 60)
