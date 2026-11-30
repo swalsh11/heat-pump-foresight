@@ -1,0 +1,5 @@
+__pycache__/
+.pytest_cache/
+*.jsonl
+hist.json
+*.docx
