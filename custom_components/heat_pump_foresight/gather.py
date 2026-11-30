@@ -63,7 +63,7 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
     t_out = core.fill_missing(core.resample_hourly(tp, starts, step), to_now if to_now is not None else 8.0)
     wind = core.fill_missing(core.resample_hourly(wp, starts, step), 4.0)
     cloud = core.fill_missing(core.resample_hourly(cp, starts, step), 70.0)
-    solar = [core.solar_index(s + timedelta(minutes=step / 2), cl, lat, lon) for s, cl in zip(starts, cloud)]
+    solar = [core.solar_index_ew(s + timedelta(minutes=step / 2), cl, lat, lon) for s, cl in zip(starts, cloud)]
 
     price_sp = None
     if tariff is not None:

@@ -4,7 +4,7 @@ Usage:  python3 tools/fit_2r2c.py records.json [--cm-max 40]
 
 ``records.json`` is a list of contiguous runs, each a list of HOURLY rows
 ``[k, room_c, outdoor_c, q_space_kw, solar_idx]`` (k = epoch seconds // 3600; q_space_kw = heat-meter heat output with
-hot-water charges set to 0; solar_idx = max(0, sin(solar elevation)), clear-sky). ``tools/build_records.py`` makes it
+hot-water charges set to 0; solar_idx = hpf_core.solar_index_ew(time, 0, lat, lon): clear-sky gain on east and west vertical faces). ``tools/build_records.py`` makes it
 from Home Assistant long-term statistics. Runs must be >= 5 days with gaps of at most 3 hours, bad readings removed,
 and runs whose energy balance is inconsistent excluded (check mean heat against UA x mean room-outdoor difference).
 Runs are grouped by season and year for the held-out validation.
@@ -15,7 +15,7 @@ measured heat. Parameters minimise the forecast error at 1, 3, 6, 12 and 24 h. V
 out and scores the forecasts on it, against persistence (hold the starting temperature) and the old one-node model.
 
 Reference fit (366 days, Feb 2025 to Nov 2026, Cm capped at 40 kWh/K): Ca 6.0 (at its bound), Cm 40 (at its cap),
-Ram 0.29, Rao 11.3, Rmo 17.0 K/kW, UA ~146 W/K, fast time constant ~1.5 h, solar 1.2 kW, bias 0.12 kW. The fast time
+Ram 0.30, Rao 10.4, Rmo 21.1 K/kW, UA ~143 W/K, fast time constant ~1.5 h, solar 3.7 kW per unit index, bias 0.04 kW. The fast time
 constant and total loss are well determined; the Ca/Cm split and the slow time constant are not.
 """
 import json,math,datetime as dt,sys,argparse

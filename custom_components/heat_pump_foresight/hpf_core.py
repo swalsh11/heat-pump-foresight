@@ -58,11 +58,11 @@ class Params:
     two_node: bool = True
     ca_kwh_per_k: float = 6.0              # air + radiators + furnishings: fast node
     cm_kwh_per_k: float = 40.0             # fabric: slow node (poorly identified, capped)
-    r_am_k_per_kw: float = 0.2899          # air <-> mass
-    r_ao_k_per_kw: float = 11.313          # air -> outdoors (ventilation, glazing)
-    r_mo_k_per_kw: float = 16.972          # mass -> outdoors
-    k_solar_2n_w: float = 1210.0           # W of gain per unit (clear-sky) solar index
-    q_bias_2n_w: float = 123.0             # constant gain: absorbs heat-meter scale and internal gains
+    r_am_k_per_kw: float = 0.2966          # air <-> mass
+    r_ao_k_per_kw: float = 10.421          # air -> outdoors (ventilation, glazing)
+    r_mo_k_per_kw: float = 21.078          # mass -> outdoors
+    k_solar_2n_w: float = 3667.0           # W of gain per unit east-west solar index (clear sky); small in winter
+    q_bias_2n_w: float = 43.0             # constant gain: absorbs heat-meter scale and internal gains
     # --- plant ---
     q_min_kw: float = 1.8                  # ASSUMPTION: turndown floor of the 6 kW unit
     q_max_kw: float = 6.0
@@ -192,6 +192,46 @@ def solar_elevation_deg(when: datetime, lat: float = 53.3, lon: float = -6.3) ->
     la = math.radians(lat)
     sin_el = math.sin(la) * math.sin(decl) + math.cos(la) * math.cos(decl) * math.cos(ha)
     return math.degrees(math.asin(max(-1.0, min(1.0, sin_el))))
+
+
+def solar_position(when: datetime, lat: float = 53.3, lon: float = -6.3) -> Tuple[float, float]:
+    """(elevation, compass azimuth from north clockwise), degrees. Same approximations as solar_elevation_deg."""
+    u = when.astimezone(timezone.utc)
+    doy = u.timetuple().tm_yday
+    g = 2 * math.pi / 365.0 * (doy - 1 + (u.hour - 12) / 24.0)
+    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g)
+            - 0.006758 * math.cos(2 * g) + 0.000907 * math.sin(2 * g)
+            - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    eqt = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
+                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    minutes = u.hour * 60 + u.minute + u.second / 60.0
+    tst = (minutes + eqt + 4 * lon) % 1440
+    ha = math.radians(tst / 4 - 180)
+    la = math.radians(lat)
+    sin_el = math.sin(la) * math.sin(decl) + math.cos(la) * math.cos(decl) * math.cos(ha)
+    el = math.asin(max(-1.0, min(1.0, sin_el)))
+    az_s = math.atan2(math.sin(ha), math.cos(ha) * math.sin(la) - math.tan(decl) * math.cos(la))  # from south, west +
+    return math.degrees(el), (math.degrees(az_s) + 180.0) % 360.0
+
+
+def solar_index_ew(when: datetime, cloud_pct: Optional[float], lat: float = 53.3, lon: float = -6.3) -> float:
+    """Solar-gain proxy for a house whose glazing faces EAST and WEST (the south wall shaded).
+
+    Clear-sky direct beam on a vertical east and a vertical west face (cos of the incidence angle, with air-mass
+    attenuation) plus a little diffuse, averaged over the two faces, times the cloud factor. It peaks in the
+    morning and the evening and is small at midday, unlike a south-facing or horizontal proxy."""
+    el, az = solar_position(when, lat, lon)
+    if el <= 0.5:
+        return 0.0
+    sin_el = math.sin(math.radians(el))
+    cos_el = math.cos(math.radians(el))
+    am = 1.0 / (sin_el + 0.50572 * (el + 6.07995) ** -1.6364)
+    dni = 0.7 ** (am ** 0.678)
+    faces = [max(0.0, cos_el * math.cos(math.radians(az - a))) for a in (90.0, 270.0)]
+    direct = dni * sum(faces) / 2.0
+    diffuse = 0.08 * sin_el
+    c = 0.5 if cloud_pct is None else min(max(cloud_pct, 0.0), 100.0) / 100.0
+    return (direct + diffuse) * (1 - 0.75 * c ** 3.4)
 
 
 def solar_index(when: datetime, cloud_pct: Optional[float], lat: float = 53.3,

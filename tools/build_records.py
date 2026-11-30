@@ -97,7 +97,7 @@ def main():
 
     def sol(k):
         t = datetime.fromtimestamp(k * 3600 + 1800, timezone.utc)
-        return max(0.0, math.sin(math.radians(core.solar_elevation_deg(t, a.lat, a.lon))))
+        return core.solar_index_ew(t, 0, a.lat, a.lon)      # east-west glazing, clear sky
 
     recs = []
     for r in runs:

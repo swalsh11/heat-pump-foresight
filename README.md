@@ -49,6 +49,8 @@ forecast error (K), against holding the current temperature and against the old 
 | 12 h | 0.44 | 0.68 | 1.11 |
 | 24 h | 0.52 | 0.37 | 1.77 |
 
+Solar gain is modelled for east- and west-facing glazing (the house has a shaded south wall): it peaks in the morning and evening and is tiny in winter (about 0.1 kW in December and January on the fitted numbers, 0.5 kW in June). Leaving solar out altogether forecasts almost as well, which says the same thing.
+
 It beats holding the temperature from about 3 hours to 12 hours and is worse at 24 hours. The fast time constant and
 the total heat loss (about 146 W/K) are well determined; the split between the two nodes and the slow time constant
 are not. The fabric temperature is not measured: the integration tracks it from the room and outdoor history and shows
