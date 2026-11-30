@@ -12,6 +12,33 @@ CONF_FLOW_SCALE = "flow_scale_entity"
 CONF_TARIFF = "tariff_mode"
 TARIFF_SERIES = "price_series"
 TARIFF_MANUAL = "manual"
+CONF_SETPOINT = "setpoint_entity"
+CONF_SCHED_MODE = "schedule_mode"
+CONF_SCHED_TEXT = "schedule_text"
+SCHED_LEARN = "learn"
+SCHED_TYPED = "typed"
+CONF_LAT = "lat"
+CONF_LON = "lon"
+
+STEP_MIN = 30
+HORIZON_SLOTS = 48
+LOG_FILE = "hpf_shadow.jsonl"
+
+# Defaults match the reference installation; every one is changeable in the config flow / options.
+DEFAULTS = {
+    CONF_INDOOR: "sensor.indoor_temp",
+    CONF_OUTDOOR: "sensor.outdoor_air_temp",
+    CONF_TANK: "sensor.dhw_temp",
+    CONF_WEATHER: "weather.home",
+    CONF_PRICE: "sensor.dynamic_price_series",
+    CONF_PV_TODAY: "sensor.energy_production_today",
+    CONF_PV_TOMORROW: "sensor.energy_production_tomorrow",
+    CONF_FLOW_SCALE: "",
+    CONF_TARIFF: TARIFF_MANUAL,
+    CONF_SETPOINT: "climate.altherma_room_temperature",
+    CONF_SCHED_MODE: SCHED_LEARN,
+    CONF_SCHED_TEXT: "",
+}
 
 # Effective prices (Options > Electricity rates), cents/kWh INCLUDING VAT and any discount: what you
 # actually pay per kWh of space heating and of hot water in each band. Placeholders only: set your own.
@@ -22,4 +49,3 @@ MANUAL_DEFAULTS = {
     "m_night_start_h": 23, "m_night_end_h": 8,
     "m_peak_start_h": 17, "m_peak_end_h": 19,
 }
-

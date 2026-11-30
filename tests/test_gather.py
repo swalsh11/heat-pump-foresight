@@ -178,3 +178,16 @@ def test_planner_plans_around_a_setback_baseline():
     assert abs(sched.setpoints[12] - 21.0) <= 1.0
     # the baseline run follows the schedule, so it is not billed a comfort penalty for sitting at 19 overnight
     assert sched.baseline.comfort_c < core.simulate(p, core.Inputs(**kw), base, None).comfort_c
+
+
+def test_every_name_imported_from_const_exists():
+    """Guards against a modified const.py silently dropping a constant the HA modules import."""
+    const = _load("const")
+    missing = []
+    for f in PKG_DIR.glob("*.py"):
+        for blk in re.findall(r"from \.const import (\(.*?\)|[^\n]+)", f.read_text(), flags=re.S):
+            for name in re.findall(r"[A-Za-z_]+", blk):
+                if name.isupper() or name.startswith("CONF_") or name.startswith("TARIFF_") or name.startswith("SCHED_"):
+                    if not hasattr(const, name):
+                        missing.append((f.name, name))
+    assert not missing, missing
