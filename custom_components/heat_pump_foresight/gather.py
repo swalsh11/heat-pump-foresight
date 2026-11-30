@@ -16,10 +16,27 @@ def _f(v: Any) -> Optional[float]:
         return None
 
 
+def band(hour: int, night=(23, 8), peak=(17, 19)) -> str:
+    if peak[0] <= hour < peak[1]:
+        return "peak"
+    if hour >= night[0] or hour < night[1]:
+        return "night"
+    return "day"
+
+
+def fixed_price_c(starts: Sequence[datetime], day_eur: float, peak_eur: float, night_eur: float,
+                  discount_pct: float, vat_pct: float) -> List[float]:
+    """Per-slot import price in c/kWh from the fixed bands: EUR/kWh x (1 - discount) x (1 + VAT) x 100."""
+    k = (1 - discount_pct / 100.0) * (1 + vat_pct / 100.0) * 100.0
+    rate = {"day": day_eur * k, "peak": peak_eur * k, "night": night_eur * k}
+    return [rate[band(s.astimezone(core._DUBLIN).hour)] for s in starts]
+
+
 def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
                  forecast: Sequence[dict], price_series: Sequence[dict],
                  indoor: Any, outdoor: Any, tank: Any,
-                 pv_today: Any, pv_tomorrow: Any) -> Tuple[Optional[core.Inputs], List[str]]:
+                 pv_today: Any, pv_tomorrow: Any,
+                 fixed_tariff: Optional[Tuple[float, float, float, float, float]] = None) -> Tuple[Optional[core.Inputs], List[str]]:
     """Return (Inputs or None, issues). None means indoor temperature unavailable."""
     start = now_utc.replace(minute=(now_utc.minute // step) * step, second=0, microsecond=0)
     starts = core.slot_starts(start, step, n)
@@ -46,11 +63,14 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
     cloud = core.fill_missing(core.resample_hourly(cp, starts, step), 70.0)
     solar = [core.solar_index(s + timedelta(minutes=step / 2), cl, lat, lon) for s, cl in zip(starts, cloud)]
 
-    price = core.resample_hourly(core.parse_price_series(price_series or []), starts, step, step_fn=True)
-    missing = sum(v is None for v in price)
-    if missing:
-        issues.append(f"price series missing for {missing} of {n} slots (filled)")
-    price = core.fill_missing(price, 30.0)
+    if fixed_tariff is not None:
+        price = fixed_price_c(starts, *fixed_tariff)
+    else:
+        price = core.resample_hourly(core.parse_price_series(price_series or []), starts, step, step_fn=True)
+        missing = sum(v is None for v in price)
+        if missing:
+            issues.append(f"price series missing for {missing} of {n} slots (filled)")
+        price = core.fill_missing(price, 30.0)
 
     today = start.astimezone(core._DUBLIN).date()
     daily = {}

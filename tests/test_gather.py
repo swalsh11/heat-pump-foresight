@@ -52,3 +52,27 @@ def test_shadow_only_no_actuator_calls():
     calls = re.findall(r"async_call\(\s*\"(\w+)\",\s*\"(\w+)\"", src)
     assert calls == [("weather", "get_forecasts")], calls
     assert "set_temperature" not in src and "turn_on" not in src
+
+
+def test_fixed_tariff_matches_bill_bands():
+    g = _load("gather")
+    core = _load("hpf_core")
+    # 2026-12-01 is winter: Dublin == UTC. Hours 00..23 local.
+    starts = [datetime(2026, 12, 1, h, 0, tzinfo=timezone.utc) for h in range(24)]
+    p = g.fixed_price_c(starts, 0.3719, 0.3968, 0.1954, 24.0, 9.0)
+    assert round(p[3], 2) == 16.19    # night
+    assert round(p[12], 2) == 30.81   # day
+    assert round(p[17], 2) == 32.87   # peak
+    assert round(p[18], 2) == 32.87
+    assert round(p[19], 2) == 30.81   # peak ends 19:00
+    assert round(p[23], 2) == 16.19   # night starts 23:00
+    assert round(p[7], 2) == 16.19 and round(p[8], 2) == 30.81
+
+
+def test_build_inputs_uses_fixed_tariff():
+    g = _load("gather")
+    now = datetime(2026, 12, 1, 12, 5, tzinfo=timezone.utc)
+    fc = _forecast(now)
+    inp, _ = g.build_inputs(now, 30, 48, 53.3, -6.3, fc, [], "20.5", "9", "40", None, None,
+                            fixed_tariff=(0.3719, 0.3968, 0.1954, 24.0, 9.0))
+    assert round(inp.price_c[0], 2) == 30.81

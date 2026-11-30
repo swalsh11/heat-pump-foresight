@@ -6,7 +6,8 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.helpers import selector
 
-from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY, CONF_PV_TOMORROW,
+from .const import (CONF_DISCOUNT, CONF_EXPORT, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_RATE_PEAK, CONF_TARIFF,
+                    CONF_VAT, TARIFF_FIXED, TARIFF_SERIES, CONF_FLOW_SCALE, CONF_INDOOR, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY, CONF_PV_TOMORROW,
                     CONF_TANK, CONF_WEATHER, DEFAULTS, DOMAIN)
 
 
@@ -22,6 +23,10 @@ def _schema(cur: dict) -> vol.Schema:
                      (CONF_WEATHER, "weather"), (CONF_PRICE, "sensor"),
                      (CONF_PV_TODAY, "sensor"), (CONF_PV_TOMORROW, "sensor")):
         fields.update(req(key, dom))
+    fields[vol.Required(CONF_TARIFF, default=cur.get(CONF_TARIFF, TARIFF_FIXED))] = selector.SelectSelector(
+        selector.SelectSelectorConfig(options=[TARIFF_FIXED, TARIFF_SERIES], translation_key="tariff_mode"))
+    for key in (CONF_RATE_DAY, CONF_RATE_PEAK, CONF_RATE_NIGHT, CONF_DISCOUNT, CONF_VAT, CONF_EXPORT):
+        fields.update(req(key, "input_number"))
     fs = cur.get(CONF_FLOW_SCALE) or None
     fields[vol.Optional(CONF_FLOW_SCALE, **({"description": {"suggested_value": fs}} if fs else {}))] = ent("input_number")
     return vol.Schema(fields)

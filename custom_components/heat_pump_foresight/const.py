@@ -9,6 +9,15 @@ CONF_PRICE = "price_entity"
 CONF_PV_TODAY = "pv_today_entity"
 CONF_PV_TOMORROW = "pv_tomorrow_entity"
 CONF_FLOW_SCALE = "flow_scale_entity"
+CONF_TARIFF = "tariff_mode"
+CONF_RATE_DAY = "rate_day_entity"
+CONF_RATE_PEAK = "rate_peak_entity"
+CONF_RATE_NIGHT = "rate_night_entity"
+CONF_DISCOUNT = "discount_entity"
+CONF_VAT = "vat_entity"
+CONF_EXPORT = "export_rate_entity"
+TARIFF_FIXED = "fixed"
+TARIFF_SERIES = "price_series"
 CONF_LAT = "lat"
 CONF_LON = "lon"
 
@@ -27,4 +36,15 @@ DEFAULTS = {
     CONF_PV_TODAY: "sensor.energy_production_today",
     CONF_PV_TOMORROW: "sensor.energy_production_tomorrow",
     CONF_FLOW_SCALE: "",
+    CONF_TARIFF: TARIFF_FIXED,
+    CONF_RATE_DAY: "input_number.bill_rate_day",
+    CONF_RATE_PEAK: "input_number.bill_rate_peak",
+    CONF_RATE_NIGHT: "input_number.bill_rate_night",
+    CONF_DISCOUNT: "input_number.bill_unit_discount",
+    CONF_VAT: "input_number.bill_vat_rate",
+    CONF_EXPORT: "input_number.bill_export_rate",
 }
+
+# Fixed day/night/peak bands, local (Europe/Dublin) hours: night 23:00-08:00, peak 17:00-19:00, otherwise day.
+NIGHT_START_H, NIGHT_END_H = 23, 8
+PEAK_START_H, PEAK_END_H = 17, 19

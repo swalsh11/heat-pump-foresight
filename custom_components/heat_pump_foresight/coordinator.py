@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -11,10 +12,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import hpf_core as core
-from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE,
+from .const import (CONF_DISCOUNT, CONF_EXPORT, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_RATE_PEAK, CONF_TARIFF,
+                    CONF_VAT, TARIFF_FIXED, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE,
                     CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_TANK, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS,
                     LOG_FILE, STEP_MIN)
-from .gather import build_inputs
+from .gather import _f, build_inputs
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,13 +55,22 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         price_state = self.hass.states.get(self.cfg[CONF_PRICE])
         series = (price_state.attributes.get("series") if price_state else None) or []
         forecast = await self._forecast()
+        fixed = None
+        if self.cfg.get(CONF_TARIFF) == TARIFF_FIXED:
+            vals = [_f(self._state(k)) for k in (CONF_RATE_DAY, CONF_RATE_PEAK, CONF_RATE_NIGHT, CONF_DISCOUNT, CONF_VAT)]
+            if None not in vals:
+                fixed = tuple(vals)
+        exp = _f(self._state(CONF_EXPORT))
+        self.params = replace(core.Params(), **({"export_c_per_kwh": exp * 100.0} if exp is not None else {}))
         inp, issues = build_inputs(
             now, STEP_MIN, HORIZON_SLOTS,
             self.cfg.get(CONF_LAT) or self.hass.config.latitude,
             self.cfg.get(CONF_LON) or self.hass.config.longitude,
             forecast, series,
             self._state(CONF_INDOOR), self._state(CONF_OUTDOOR), self._state(CONF_TANK),
-            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW))
+            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), fixed)
+        if self.cfg.get(CONF_TARIFF) == TARIFF_FIXED and fixed is None:
+            issues.append("fixed tariff helpers unavailable; using price series")
         if inp is None:
             return {"status": "degraded: " + "; ".join(issues), "attrs": {}}
         self.tracker.observe(now, inp.ti0)
@@ -95,7 +106,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "baseline_cost_c": round(pl.baseline.cost_c, 1), "plan_starts": sim.starts,
                 "baseline_starts": pl.baseline.starts, "plan_kwh": round(sim.energy_kwh, 2),
                 "baseline_kwh": round(pl.baseline.energy_kwh, 2), "ti_now": inp.ti0,
-                "tank_now": inp.tank0, "calibration": "calibrated" if calibrated else "raw",
+                "tank_now": inp.tank0, "tariff": "fixed" if fixed else "price_series",
+                "price_now_c": round(inp.price_c[0], 2), "export_c": round(self.params.export_c_per_kwh, 2), "calibration": "calibrated" if calibrated else "raw",
                 "updated": now.isoformat()},
         }
 
