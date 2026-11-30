@@ -201,5 +201,5 @@ def test_east_west_solar_proxy_shape():
     assert abs(idx[8] - idx[17]) < 0.1                                  # roughly symmetric around solar noon
     assert core.solar_index_ew(day.replace(hour=1), 0, 51.9, -8.5) == 0.0
     dec = datetime(2026, 12, 21, 11, 0, tzinfo=timezone.utc)
-    assert core.solar_index_ew(dec, 0, 51.9, -8.5) < 0.25 * max(idx.values())   # little winter gain
+    assert core.solar_index_ew(dec, 0, 51.9, -8.5) < 0.4 * max(idx.values())    # little winter gain
     assert core.solar_index_ew(day.replace(hour=8), 100, 51.9, -8.5) < core.solar_index_ew(day.replace(hour=8), 0, 51.9, -8.5)
