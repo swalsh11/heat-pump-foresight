@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from . import hpf_core as core
 from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
                     CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
-                    STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_HEAT_POWER, CONF_UA_PRIOR, CONF_HIST_EXTRA, CONF_GAINS_ENTITY, CONF_LOSS_EVENTS)
+                    STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_HEAT_POWER, CONF_UA_PRIOR, CONF_HIST_EXTRA, CONF_GAINS_ENTITY, CONF_LOSS_EVENTS, CONF_HIST_OUT_EXTRA)
 from . import heatloss as hl
 from . import schedule as sched
 from .gather import _f as _num, build_inputs, manual_tariff, parse_gains
@@ -187,7 +187,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             self._hl_sig = (saved or {}).get("sig")
             self._hl_loaded = True
         extra_ids = [x.strip() for x in (self.cfg.get(CONF_HIST_EXTRA) or "").split(",") if x.strip()]
-        sig = "|".join([self.cfg[CONF_INDOOR], *extra_ids, self.cfg[CONF_OUTDOOR], self.cfg[CONF_HEAT_POWER],
+        sig = "|".join([self.cfg[CONF_INDOOR], *extra_ids, self.cfg[CONF_OUTDOOR], self.cfg.get(CONF_HIST_OUT_EXTRA) or "", self.cfg[CONF_HEAT_POWER],
                         self.cfg[CONF_TANK], ",".join(f"{x:.0f}" for x in self.params.internal_gain_w_by_hour)])
         if getattr(self, "_hl_sig", None) != sig:     # inputs changed: the old daily balances no longer apply, rebuild
             if self._hl_days:
@@ -200,7 +200,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             from homeassistant.components.recorder.statistics import statistics_during_period
             extra = [x.strip() for x in (self.cfg.get(CONF_HIST_EXTRA) or "").split(",") if x.strip()]
             room_ids = [self.cfg[CONF_INDOOR], *extra]
-            ids = [*room_ids, self.cfg[CONF_OUTDOOR], self.cfg[CONF_HEAT_POWER], self.cfg[CONF_TANK]]
+            out_ids = [self.cfg[CONF_OUTDOOR], *[x.strip() for x in (self.cfg.get(CONF_HIST_OUT_EXTRA) or "").split(",") if x.strip()]]
+            ids = [*room_ids, *out_ids, self.cfg[CONF_HEAT_POWER], self.cfg[CONF_TANK]]
             end = dt_util.utcnow()
             start = end - timedelta(days=(1500 if not self._hl_days else 6))
             tz = dt_util.DEFAULT_TIME_ZONE
@@ -224,14 +225,14 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                             out.setdefault(int(t // 3600), m)
                     return out
 
-                sr, so = series(room_ids), series([self.cfg[CONF_OUTDOOR]])
+                sr, so = series(room_ids), series(out_ids)
                 sp_, st_ = series([self.cfg[CONF_HEAT_POWER]]), series([self.cfg[CONF_TANK]])
 
                 def first(d):
                     return datetime.fromtimestamp(min(d) * 3600, timezone.utc).date().isoformat() if d else "none"
 
                 new = hl.build_days(sr, so, sp_, st_, params, lat, lon, tz)
-                _LOGGER.info("heat-loss history: room %d h from %s, outdoor %d h from %s, heat %d h from %s, tank %d h -> %d days "
+                _LOGGER.warning("heat-loss history: room %d h from %s, outdoor %d h from %s, heat %d h from %s, tank %d h -> %d days "
                              "(%s)", len(sr), first(sr), len(so), first(so), len(sp_), first(sp_), len(st_), len(new),
                              ", ".join(f"{k}:{len(v)}" for k, v in res.items()))
                 return new

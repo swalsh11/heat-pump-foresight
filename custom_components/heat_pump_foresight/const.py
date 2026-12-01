@@ -25,6 +25,7 @@ CONF_UA_PRIOR = "ua_prior_w_per_k"
 CONF_HIST_EXTRA = "history_indoor_extra"
 CONF_GAINS_ENTITY = "gains_entity"
 CONF_LOSS_EVENTS = "loss_events"
+CONF_HIST_OUT_EXTRA = "history_outdoor_extra"
 CONF_LAT = "lat"
 CONF_LON = "lon"
 
@@ -50,7 +51,8 @@ DEFAULTS = {
     CONF_FLOOR_AREA: 100.0,     # placeholder: your floor area, m2
     CONF_HEAT_POWER: "sensor.power_heatpump_heatmeter_power",   # heat delivered, W (a measurement with long-term statistics)
     CONF_UA_PRIOR: 200.0,       # starting assumption for the heat-loss estimator, W/K
-    CONF_HIST_EXTRA: "",        # older room-sensor statistic ids, comma separated (optional)
+    CONF_HIST_EXTRA: "",
+    CONF_HIST_OUT_EXTRA: "",    # older outdoor-sensor statistic ids, comma separated (optional)        # older room-sensor statistic ids, comma separated (optional)
     CONF_GAINS: "",
     CONF_LOSS_EVENTS: "",       # dated changes to the house, one per line: 2025-01-15 MVHR fitted
     CONF_GAINS_ENTITY: "",      # optional: a sensor with an attribute profile_w_by_hour (24 values), e.g. Useful Gains             # 24 comma-separated W by local hour; blank = flat 650 W
