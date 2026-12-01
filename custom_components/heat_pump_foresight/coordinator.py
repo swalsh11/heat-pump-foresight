@@ -184,7 +184,15 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         if not self._hl_loaded:
             saved = await self._hl_store.async_load()
             self._hl_days = list((saved or {}).get("days", []))
+            self._hl_sig = (saved or {}).get("sig")
             self._hl_loaded = True
+        extra_ids = [x.strip() for x in (self.cfg.get(CONF_HIST_EXTRA) or "").split(",") if x.strip()]
+        sig = "|".join([self.cfg[CONF_INDOOR], *extra_ids, self.cfg[CONF_OUTDOOR], self.cfg[CONF_HEAT_POWER],
+                        self.cfg[CONF_TANK], ",".join(f"{x:.0f}" for x in self.params.internal_gain_w_by_hour)])
+        if getattr(self, "_hl_sig", None) != sig:     # inputs changed: the old daily balances no longer apply, rebuild
+            if self._hl_days:
+                _LOGGER.info("heat-loss inputs changed: rebuilding the daily history")
+            self._hl_days, self._hl_last, self._hl_sig = [], None, sig
         if self._hl_last == today:
             return
         try:
@@ -223,7 +231,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
 
             new = await get_instance(self.hass).async_add_executor_job(job)
             self._hl_days = hl.merge(self._hl_days, new)
-            await self._hl_store.async_save({"days": self._hl_days})
+            await self._hl_store.async_save({"days": self._hl_days, "sig": sig})
             est = hl.estimate(self._hl_days, today, prior=prior)
             ber = core.ber_ua_w_per_k(self.params)
             est["ber_ua_w_per_k"] = round(ber, 1)
