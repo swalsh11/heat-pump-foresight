@@ -288,3 +288,24 @@ def test_old_days_fade_so_the_curve_can_follow_a_change():
     slow = hl.estimate(rows, rows[-1]["d"], half_life=5000.0)["ua_w_per_k"]
     assert fast > slow and fast > 170
     assert hl.curve_at([{"to_from": 0, "to_to": 4, "ua": 100}, {"to_from": 4, "to_to": 8, "ua": 200}], 4.0) == 150.0
+
+
+def test_event_before_after_matches_outdoor_temperature():
+    hl = _load("heatloss")
+    rows = []
+    for i in range(360):
+        day = (datetime(2025, 1, 1) + timedelta(days=i)).date().isoformat()
+        to = 2.0 + (i % 10)                                   # same weather mix on both sides
+        ua = 200.0 if i < 180 else 150.0                      # a 50 W/K improvement on day 180
+        rows.append({"d": day, "to": to, "ta": 20.0, "dt": 20.0 - to, "q": 0, "g": 0, "de": 0,
+                     "loss": ua * (20.0 - to) * 24.0 / 1000.0, "ua": ua, "ok": True})
+    ev = hl.compare_event(rows, rows[180]["d"], "insulation")
+    assert abs(ev["change_w_per_k"] + 50) < 1 and abs(ev["matched_change_w_per_k"] + 50) < 1
+    assert abs(ev["matched_change_pct"] + 25) < 1
+    assert hl.parse_events("2025-01-15 MVHR fitted\n# x\n2026-06-01") == [("2025-01-15", "MVHR fitted"), ("2026-06-01", "2026-06-01")]
+    try:
+        hl.parse_events("not-a-date thing")
+        assert False
+    except ValueError:
+        pass
+    assert "note" in hl.compare_event(rows[:185], rows[180]["d"])

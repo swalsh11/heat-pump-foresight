@@ -69,7 +69,7 @@ half-life, so the curve can follow changes to the house or to the weather it see
 `sensor.hpf_shadow_heat_loss` (W/K, with long-term statistics so the history is kept for years); its attributes hold the
 curve by outdoor-temperature bin with uncertainty, the last 90 days against the same window a year earlier, the BER
 figure for comparison, and the heat the house lost over the last 365 days from integrating the curve over the weather.
-On first run it backfills from up to 800 days of statistics. Set the heat sensor, the starting assumption and any older
+On first run it backfills from up to 1500 days of statistics. Enter dated changes to the house (new insulation, windows, an MVHR) under **Configure > House**, one per line like `2026-06-01 loft insulation`, and the sensor reports the loss before and after each one, both plainly and matched by outdoor-temperature bin so a colder or milder spell does not fake a change. Set the heat sensor, the starting assumption and any older
 room sensors under **Configure > House**. The absolute figure depends on the heat meter's calibration and on the gains you
 enter, so read the trend (the same season, year on year) more than the number.
 

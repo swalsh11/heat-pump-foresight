@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from . import hpf_core as core
 from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
                     CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
-                    STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_HEAT_POWER, CONF_UA_PRIOR, CONF_HIST_EXTRA, CONF_GAINS_ENTITY)
+                    STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_HEAT_POWER, CONF_UA_PRIOR, CONF_HIST_EXTRA, CONF_GAINS_ENTITY, CONF_LOSS_EVENTS)
 from . import heatloss as hl
 from . import schedule as sched
 from .gather import _f as _num, build_inputs, manual_tariff, parse_gains
@@ -194,7 +194,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             room_ids = [self.cfg[CONF_INDOOR], *extra]
             ids = [*room_ids, self.cfg[CONF_OUTDOOR], self.cfg[CONF_HEAT_POWER], self.cfg[CONF_TANK]]
             end = dt_util.utcnow()
-            start = end - timedelta(days=(800 if not self._hl_days else 6))
+            start = end - timedelta(days=(1500 if not self._hl_days else 6))
             tz = dt_util.DEFAULT_TIME_ZONE
             lat = self.cfg.get(CONF_LAT) or self.hass.config.latitude
             lon = self.cfg.get(CONF_LON) or self.hass.config.longitude
@@ -230,6 +230,11 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             est["over_ber"] = round(est["ua_w_per_k"] / max(1.0, ber), 2)
             est["loss_kwh_last_365d"] = hl.annual_loss_kwh(self._hl_days, est["bins"], today)
             est["recent_days"] = [[r["d"], r["ua"], r["ok"]] for r in self._hl_days[-10:]]
+            try:
+                est["events"] = [hl.compare_event(self._hl_days, d_, lab) for d_, lab in
+                                 hl.parse_events(self.cfg.get(CONF_LOSS_EVENTS) or "")]
+            except ValueError as ex:
+                est["events"] = [{"error": str(ex)}]
             est["method"] = ("daily balance: heat to space + useful gains - stored energy change over (room-outdoor) x 24 h; "
                              "starts at the prior, fades old days (half-life 2 years)")
             self._hl_out = (est["ua_w_per_k"], est)

@@ -176,3 +176,61 @@ def annual_loss_kwh(days: Sequence[dict], bins: Sequence[dict], today: str) -> O
     if len(rows) < 120:
         return None
     return round(sum(curve_at(bins, r["to"]) * r["dt"] * 24.0 / 1000.0 for r in rows) * 365.0 / len(rows), 0)
+
+
+def parse_events(text: str) -> List[Tuple[str, str]]:
+    """'2025-01-15 MVHR fitted' per line -> [('2025-01-15', 'MVHR fitted')]. Raises ValueError on a bad date."""
+    out = []
+    for raw in (text or "").splitlines():
+        line = raw.split("#")[0].strip()
+        if not line:
+            continue
+        date, _, label = line.partition(" ")
+        datetime.fromisoformat(date)
+        out.append((date, label.strip() or date))
+    return out
+
+
+def _ua(rows: Sequence[dict]) -> Optional[float]:
+    x = sum(r["dt"] * 24.0 for r in rows)
+    return None if x <= 0 else 1000.0 * sum(r["loss"] for r in rows) / x
+
+
+def compare_event(days: Sequence[dict], date: str, label: str = "", window: int = 180, min_days: int = 5) -> dict:
+    """Heat loss in the ``window`` days before and after a dated change to the house (new insulation, windows, MVHR).
+
+    Gives the plain before/after figures and a matched one: only outdoor-temperature bins that both sides cover, each
+    weighted by the smaller day count, so a milder or colder spell on one side does not fake a change."""
+    ev = datetime.fromisoformat(date)
+    ok = [r for r in days if r["ok"]]
+
+    def age(r):
+        return (datetime.fromisoformat(r["d"]) - ev).days
+
+    before = [r for r in ok if -window <= age(r) < 0]
+    after = [r for r in ok if 0 <= age(r) < window]
+    ub, ua = _ua(before), _ua(after)
+    num = den = 0.0
+    mb = ma = 0.0
+    used = []
+    for lo, hi in zip(EDGES, EDGES[1:]):
+        b = [r for r in before if lo <= r["to"] < hi]
+        a = [r for r in after if lo <= r["to"] < hi]
+        if len(b) >= min_days and len(a) >= min_days:
+            w = min(len(b), len(a))
+            num += w * ((_ua(a) or 0) - (_ua(b) or 0))
+            mb += w * (_ua(b) or 0)
+            ma += w * (_ua(a) or 0)
+            den += w
+            used.append(f"{lo:g} to {hi:g}")
+    res = {"date": date, "label": label or date, "days_before": len(before), "days_after": len(after),
+           "ua_before": None if ub is None else round(ub, 1), "ua_after": None if ua is None else round(ua, 1),
+           "change_w_per_k": None if ub is None or ua is None else round(ua - ub, 1),
+           "matched_bins": used}
+    if den > 0:
+        res.update({"matched_before": round(mb / den, 1), "matched_after": round(ma / den, 1),
+                    "matched_change_w_per_k": round(num / den, 1),
+                    "matched_change_pct": round(100.0 * num / mb, 1) if mb else None})
+    else:
+        res["note"] = "not enough days on both sides in the same outdoor-temperature bins yet"
+    return res
