@@ -46,6 +46,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         self._hl_loaded = False
         self._hl_last: str | None = None
         self._hl_out: tuple = (None, {"reason": "not computed yet"})
+        self._acc_store = Store(hass, 1, "heat_pump_foresight_accuracy")
+        self._acc_loaded = False
         self._mass_store = Store(hass, 1, "heat_pump_foresight_mass")
         self.tm: float | None = None            # fabric (mass) node temperature estimate
         self._mass_prev: tuple | None = None    # (ta, to, utc timestamp) at the last update
@@ -326,10 +328,19 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             # Inputs are often not ready right after a restart: retry in a minute, not in 30.
             async_call_later(self.hass, 60, self._retry)
             return {"status": "degraded: " + "; ".join(issues), "attrs": {}}
+        if not self._acc_loaded:
+            self._acc_loaded = True
+            saved_acc = await self._acc_store.async_load()
+            if saved_acc:
+                self.tracker.load_dict(saved_acc)
         self.tracker.observe(now, inp.ti0)
         pl = await self.hass.async_add_executor_job(core.plan, self.params, inp, self.prev_setpoint)
         self.prev_setpoint = pl.setpoints[0]
-        self.tracker.record(inp.start, pl.sim.ti)
+        # Shadow mode: the house follows the real schedule, not the plan, so the
+        # prediction to score is the baseline trajectory. Scoring the plan's
+        # (colder) trajectory against the real room made a false -0.6 K bias.
+        self.tracker.record(inp.start, pl.baseline.ti)
+        await self._acc_store.async_save(self.tracker.to_dict())
         cmp = None
         try:
             cmp = await self.hass.async_add_executor_job(compare, self.params, inp, pl, series)

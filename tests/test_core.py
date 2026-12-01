@@ -1,3 +1,4 @@
+import json
 import math
 import pathlib
 import sys
@@ -225,3 +226,17 @@ def test_cost_and_start_splits_add_up():
     for r in (pl.sim, pl.baseline):
         assert math.isclose(r.cost_space_c + r.cost_dhw_c, r.cost_c, rel_tol=1e-6, abs_tol=1e-6)
         assert r.starts == r.space_cycles + len(r.dhw_starts)
+
+
+def test_accuracy_tracker_roundtrip():
+    from datetime import datetime, timezone
+    t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+    a = core.AccuracyTracker(step_min=30)
+    a.record(t0, [20.0 + 0.01 * k for k in range(50)])
+    a.observe(t0 + timedelta(hours=1), 19.9)
+    b = core.AccuracyTracker(step_min=30)
+    b.load_dict(json.loads(json.dumps(a.to_dict())))
+    assert b.summary() == a.summary() and b.summary()["n_1h"] == 1
+    assert len(b.preds) == len(a.preds)
+    b.load_dict({"errs": "garbage"})
+    assert b.summary()["n_1h"] == 0

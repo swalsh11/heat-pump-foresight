@@ -746,6 +746,20 @@ class AccuracyTracker:
         for t in [t for t in self.preds if t < now - timedelta(minutes=tol_min + 1)]:
             self.preds.pop(t)
 
+    def to_dict(self) -> dict:
+        return {"preds": [[t.isoformat(), [[l, v] for l, v in ps]] for t, ps in self.preds.items()],
+                "errs": {str(l): [[t.isoformat(), e] for t, e in es] for l, es in self.errs.items()}}
+
+    def load_dict(self, d: dict) -> None:
+        try:
+            self.preds = {datetime.fromisoformat(t): [(float(l), float(v)) for l, v in ps]
+                          for t, ps in d.get("preds", [])}
+            for lead in self.leads_h:
+                es = d.get("errs", {}).get(str(lead)) or d.get("errs", {}).get(str(float(lead))) or []
+                self.errs[lead] = [(datetime.fromisoformat(t), float(e)) for t, e in es]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            self.preds, self.errs = {}, {h: [] for h in self.leads_h}
+
     def summary(self) -> Dict[str, Optional[float]]:
         out: Dict[str, Optional[float]] = {}
         for lead, es in self.errs.items():
