@@ -17,7 +17,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from . import hpf_core as core
 from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
                     CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
-                    STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS)
+                    STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_HEAT_POWER, CONF_UA_PRIOR, CONF_HIST_EXTRA)
+from . import heatloss as hl
 from . import schedule as sched
 from .gather import _f as _num, build_inputs, manual_tariff, parse_gains
 from .tariff_compare import compare
@@ -40,6 +41,11 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         self.learner = sched.ScheduleLearner()
         self._store = Store(hass, 1, "heat_pump_foresight_schedule")
         self._sched_loaded = False
+        self._hl_store = Store(hass, 1, "heat_pump_foresight_heatloss")
+        self._hl_days: list = []
+        self._hl_loaded = False
+        self._hl_last: str | None = None
+        self._hl_out: tuple = (None, {"reason": "not computed yet"})
         self._mass_store = Store(hass, 1, "heat_pump_foresight_mass")
         self.tm: float | None = None            # fabric (mass) node temperature estimate
         self._mass_prev: tuple | None = None    # (ta, to, utc timestamp) at the last update
@@ -172,6 +178,66 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             self._mass_prev = (ta, to, ts)
         await self._mass_store.async_save({"tm": self.tm, "ta": ta, "to": to, "ts": ts})
 
+    async def _update_heat_loss(self) -> None:
+        """Once a day: rebuild daily energy balances from long-term statistics and update the loss curve."""
+        today = dt_util.now().date().isoformat()
+        if not self._hl_loaded:
+            saved = await self._hl_store.async_load()
+            self._hl_days = list((saved or {}).get("days", []))
+            self._hl_loaded = True
+        if self._hl_last == today:
+            return
+        try:
+            from homeassistant.components.recorder import get_instance
+            from homeassistant.components.recorder.statistics import statistics_during_period
+            extra = [x.strip() for x in (self.cfg.get(CONF_HIST_EXTRA) or "").split(",") if x.strip()]
+            room_ids = [self.cfg[CONF_INDOOR], *extra]
+            ids = [*room_ids, self.cfg[CONF_OUTDOOR], self.cfg[CONF_HEAT_POWER], self.cfg[CONF_TANK]]
+            end = dt_util.utcnow()
+            start = end - timedelta(days=(800 if not self._hl_days else 6))
+            tz = dt_util.DEFAULT_TIME_ZONE
+            lat = self.cfg.get(CONF_LAT) or self.hass.config.latitude
+            lon = self.cfg.get(CONF_LON) or self.hass.config.longitude
+            prior = float(self.cfg.get(CONF_UA_PRIOR) or hl.PRIOR_W_PER_K)
+            params = self.params
+
+            def job():
+                res = statistics_during_period(self.hass, start, end, set(ids), "hour", None, {"mean"})
+
+                def series(names):
+                    out = {}
+                    for name in names:
+                        for row in res.get(name, []):
+                            m = row.get("mean")
+                            t = row.get("start")
+                            if m is None or t is None:
+                                continue
+                            t = t.timestamp() if hasattr(t, "timestamp") else (t / 1000.0 if t > 1e11 else t)
+                            out.setdefault(int(t // 3600), m)
+                    return out
+
+                new = hl.build_days(series(room_ids), series([self.cfg[CONF_OUTDOOR]]),
+                                    series([self.cfg[CONF_HEAT_POWER]]), series([self.cfg[CONF_TANK]]),
+                                    params, lat, lon, tz)
+                return new
+
+            new = await get_instance(self.hass).async_add_executor_job(job)
+            self._hl_days = hl.merge(self._hl_days, new)
+            await self._hl_store.async_save({"days": self._hl_days})
+            est = hl.estimate(self._hl_days, today, prior=prior)
+            ber = core.ber_ua_w_per_k(self.params)
+            est["ber_ua_w_per_k"] = round(ber, 1)
+            est["over_ber"] = round(est["ua_w_per_k"] / max(1.0, ber), 2)
+            est["loss_kwh_last_365d"] = hl.annual_loss_kwh(self._hl_days, est["bins"], today)
+            est["recent_days"] = [[r["d"], r["ua"], r["ok"]] for r in self._hl_days[-10:]]
+            est["method"] = ("daily balance: heat to space + useful gains - stored energy change over (room-outdoor) x 24 h; "
+                             "starts at the prior, fades old days (half-life 2 years)")
+            self._hl_out = (est["ua_w_per_k"], est)
+            self._hl_last = today
+        except Exception as ex:  # noqa: BLE001 - the estimator must never break the planner
+            _LOGGER.warning("heat-loss estimate failed: %s", ex)
+            self._hl_out = (None, {"reason": f"failed: {ex}"[:200]})
+
     @callback
     def _retry(self, _now) -> None:
         self.hass.async_create_task(self.async_request_refresh())
@@ -216,6 +282,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                               ber_hli_w_per_k_m2=float(self.cfg.get(CONF_BER_HLI) or 2.0),
                               floor_area_m2=float(self.cfg.get(CONF_FLOOR_AREA) or 100.0),
                               **({"export_c_per_kwh": exp} if exp is not None else {}))
+        await self._update_heat_loss()
         await self._update_mass(now, _num(self._state(CONF_INDOOR)), _num(self._state(CONF_OUTDOOR)))
         inp, issues = build_inputs(
             now, STEP_MIN, HORIZON_SLOTS,
@@ -261,6 +328,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "start": inp.start.isoformat(), "hourly_ti": [round(v, 2) for v in sim.ti[1::2]],
                 "min_ti": round(min(sim.ti), 2), "max_ti": round(max(sim.ti), 2)}),
             "schedule": (sched_label, sched_attrs),
+            "heat_loss": self._hl_out,
             "tariff_compare": ((cmp["saving_c"], {"basis": "dynamic series assumed all-in c/kWh; bill stays fixed", **cmp})
                                if cmp else (None, {"reason": "dynamic price series missing or incomplete"})),
             "accuracy": (summ.get("rmse_24h") if summ.get("rmse_24h") is not None else None, dict(summ)),

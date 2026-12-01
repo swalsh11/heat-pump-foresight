@@ -73,11 +73,14 @@
       },
       "house": {
         "title": "House",
-        "description": "Reference BER/DEAP figures and the useful internal gains (appliances and people). Gains are 24 comma-separated watts by local hour (00 to 23); blank means a flat 650 W. The model's fitted heat loss is shown next to the BER figure on the status sensor. {error}",
+        "description": "Reference BER/DEAP figures and the useful internal gains (appliances and people). Gains are 24 comma-separated watts by local hour (00 to 23); blank means a flat 650 W. The model's fitted heat loss is shown next to the BER figure on the status sensor. {error} The heat-loss estimator learns the loss curve from your statistics once a day.",
         "data": {
           "ber_hli": "BER heat loss indicator (W/K per m2)",
           "floor_area_m2": "Floor area (m2)",
-          "internal_gains_w": "Useful internal gains, 24 values in W by local hour"
+          "internal_gains_w": "Useful internal gains, 24 values in W by local hour",
+          "heat_power_entity": "Heat delivered to the home (W; needs long-term statistics)",
+          "ua_prior_w_per_k": "Heat-loss starting assumption (W/K)",
+          "history_indoor_extra": "Older room-sensor statistic ids for the heat-loss history (comma separated, optional)"
         }
       }
     },

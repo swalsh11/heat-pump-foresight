@@ -1,7 +1,7 @@
 """Shadow sensors. Read-only: they describe what the planner WOULD do."""
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -15,6 +15,7 @@ SENSORS = (
     ("prediction", "Foresight predicted indoor temp", "°C"),
     ("accuracy", "Foresight 24 h prediction RMSE", "K"),
     ("schedule", "Foresight setpoint schedule", None),
+    ("heat_loss", "Foresight heat loss estimate", "W/K"),
     ("tariff_compare", "Foresight dynamic tariff shadow", "c"),
     ("status", "Foresight shadow status", None),
 )
@@ -35,6 +36,8 @@ class ForesightSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_native_unit_of_measurement = unit
         self.entity_id = f"sensor.hpf_shadow_{key}"
+        if key == "heat_loss":
+            self._attr_state_class = SensorStateClass.MEASUREMENT      # long-term statistics keep the curve for years
 
     def _data(self):
         d = self.coordinator.data or {}

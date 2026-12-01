@@ -20,6 +20,9 @@ SCHED_TYPED = "typed"
 CONF_BER_HLI = "ber_hli"
 CONF_FLOOR_AREA = "floor_area_m2"
 CONF_GAINS = "internal_gains_w"
+CONF_HEAT_POWER = "heat_power_entity"
+CONF_UA_PRIOR = "ua_prior_w_per_k"
+CONF_HIST_EXTRA = "history_indoor_extra"
 CONF_LAT = "lat"
 CONF_LON = "lon"
 
@@ -43,6 +46,9 @@ DEFAULTS = {
     CONF_SCHED_TEXT: "",
     CONF_BER_HLI: 2.0,          # placeholder: your BER/DEAP heat loss indicator, W/K/m2
     CONF_FLOOR_AREA: 100.0,     # placeholder: your floor area, m2
+    CONF_HEAT_POWER: "sensor.power_heatpump_heatmeter_power",   # heat delivered, W (a measurement with long-term statistics)
+    CONF_UA_PRIOR: 200.0,       # starting assumption for the heat-loss estimator, W/K
+    CONF_HIST_EXTRA: "",        # older room-sensor statistic ids, comma separated (optional)
     CONF_GAINS: "",             # 24 comma-separated W by local hour; blank = flat 650 W
 }
 

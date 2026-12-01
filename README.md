@@ -59,6 +59,20 @@ The fabric temperature is not measured: the integration tracks it from the room 
 it as `fabric_temp` on the status sensor. One 16-day run in April 2025 was excluded because its energy balance was
 inconsistent (about 5 times more heat than the temperatures can explain), probably a heat-meter problem.
 
+## Heat-loss estimator
+
+Once a day foresight turns your long-term statistics (room temperature, outdoor temperature, heat delivered, hot-water
+charges) into daily energy balances: heat to the space plus useful gains minus the change in stored heat, divided by
+(room - outdoor) x 24 h. From those days it learns the loss coefficient **as a curve against outdoor temperature**,
+starting from an assumed 200 W/K (worth five pseudo-days) and moving toward the data. Old days fade with a two-year
+half-life, so the curve can follow changes to the house or to the weather it sees. It is published as
+`sensor.hpf_shadow_heat_loss` (W/K, with long-term statistics so the history is kept for years); its attributes hold the
+curve by outdoor-temperature bin with uncertainty, the last 90 days against the same window a year earlier, the BER
+figure for comparison, and the heat the house lost over the last 365 days from integrating the curve over the weather.
+On first run it backfills from up to 800 days of statistics. Set the heat sensor, the starting assumption and any older
+room sensors under **Configure > House**. The absolute figure depends on the heat meter's calibration and on the gains you
+enter, so read the trend (the same season, year on year) more than the number.
+
 ## Prices
 
 Under **Configure > Electricity rates** type the price you effectively pay, in c/kWh including VAT and any discount, for
