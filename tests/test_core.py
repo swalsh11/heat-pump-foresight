@@ -216,3 +216,12 @@ def test_two_node_planner_runs_and_respects_setpoint_floor():
     inp = mk(n=48, to=5.0, ti0=20.0)
     r = core.simulate(p, inp, [20.8] * 48, dhw_starts=())
     assert min(r.ti) > 19.5 and r.energy_kwh > 0
+
+
+def test_cost_and_start_splits_add_up():
+    p = Params()
+    inp = mk(to=8.0, ti0=20.8, tank0=45.0)
+    pl = core.plan(p, inp)
+    for r in (pl.sim, pl.baseline):
+        assert math.isclose(r.cost_space_c + r.cost_dhw_c, r.cost_c, rel_tol=1e-6, abs_tol=1e-6)
+        assert r.starts == r.space_cycles + len(r.dhw_starts)

@@ -161,6 +161,9 @@ class SimResult:
     tank_c: float = 0.0
     terminal_c: float = 0.0
     dhw_starts: List[int] = field(default_factory=list)
+    cost_space_c: float = 0.0              # money split: space heating part of cost_c
+    cost_dhw_c: float = 0.0                # money split: DHW part of cost_c
+    space_cycles: int = 0                  # short-cycling space slots (excl. DHW starts)
 
     @property
     def objective(self) -> float:
@@ -452,9 +455,13 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
         if e > 1e-12:
             f_pv = covered / e
             price_sp = inp.price_space_c[k] if inp.price_space_c is not None else inp.price_c[k]
-            cost = ((1 - f_pv) * (e_sp * price_sp + e_dhw * inp.price_c[k]) + covered * p.export_c_per_kwh)
+            cost_s = (1 - f_pv) * e_sp * price_sp + (covered * p.export_c_per_kwh) * (e_sp / e)
+            cost_d = (1 - f_pv) * e_dhw * inp.price_c[k] + (covered * p.export_c_per_kwh) * (e_dhw / e)
+            cost = cost_s + cost_d
         else:
-            cost = 0.0
+            cost = cost_s = cost_d = 0.0
+        res.cost_space_c += cost_s
+        res.cost_dhw_c += cost_d
         res.ti.append(ti)
         res.tank.append(tank)
         res.q_space_kw.append(q_sp)
@@ -465,6 +472,7 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
         res.energy_kwh += e
         if cyc:
             res.starts += 1
+            res.space_cycles += 1
             res.cycle_c += p.w_cycle_c_per_start
         if tflow > 0:
             res.cop_c += p.w_cop_c_per_k_h * max(0.0, tflow - p.flow_min_c) * dt

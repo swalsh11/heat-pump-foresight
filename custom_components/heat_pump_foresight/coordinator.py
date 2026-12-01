@@ -365,8 +365,16 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             "accuracy": (summ.get("rmse_24h") if summ.get("rmse_24h") is not None else None, dict(summ)),
             "attrs": {
                 "saving_c_vs_baseline": round(pl.saving_c, 1), "plan_cost_c": round(sim.cost_c, 1),
-                "baseline_cost_c": round(pl.baseline.cost_c, 1), "plan_starts": sim.starts,
-                "baseline_starts": pl.baseline.starts, "plan_kwh": round(sim.energy_kwh, 2),
+                "baseline_cost_c": round(pl.baseline.cost_c, 1),
+                "saving_space_c": round(pl.baseline.cost_space_c - sim.cost_space_c, 1),
+                "saving_dhw_c": round(pl.baseline.cost_dhw_c - sim.cost_dhw_c, 1),
+                "plan_dhw_starts": len(sim.dhw_starts), "baseline_dhw_starts": len(pl.baseline.dhw_starts),
+                "plan_space_cycles": sim.space_cycles, "baseline_space_cycles": pl.baseline.space_cycles,
+                "plan_starts": sim.starts, "baseline_starts": pl.baseline.starts,
+                "mean_ti_plan": round(sum(sim.ti) / len(sim.ti), 2),
+                "mean_ti_baseline": round(sum(pl.baseline.ti) / len(pl.baseline.ti), 2),
+                "saving_like_for_like_c": round(pl.saving_c - self._comfort_credit_c(pl, inp), 1),
+                "plan_kwh": round(sim.energy_kwh, 2),
                 "baseline_kwh": round(pl.baseline.energy_kwh, 2), "ti_now": inp.ti0,
                 "tank_now": inp.tank0, "ber_ua_w_per_k": round(core.ber_ua_w_per_k(self.params), 1),
                 "model_ua_w_per_k": round(core.model_ua_w_per_k(self.params), 1),
@@ -377,6 +385,15 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "price_now_c": round(inp.price_c[0], 2), "export_c": round(self.params.export_c_per_kwh, 2), "calibration": "calibrated" if calibrated else "raw",
                 "updated": now.isoformat()},
         }
+
+    def _comfort_credit_c(self, pl, inp) -> float:
+        """Value of the colder average indoor temperature the plan accepts (c).
+        Subtracting it leaves the saving that is not just 'run the house cooler'."""
+        n = len(pl.sim.ti)
+        d_k = sum(pl.baseline.ti) / n - sum(pl.sim.ti) / n
+        kwh_heat = core.model_ua_w_per_k(self.params) / 1000.0 * d_k * n * inp.dt_h
+        price = (sum(inp.price_space_c) / n) if inp.price_space_c is not None else (sum(inp.price_c) / n)
+        return kwh_heat / 3.0 * price
 
     def _log_jsonl(self, inp, pl, cmp=None) -> None:
         try:
