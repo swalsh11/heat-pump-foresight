@@ -224,9 +224,16 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                             out.setdefault(int(t // 3600), m)
                     return out
 
-                new = hl.build_days(series(room_ids), series([self.cfg[CONF_OUTDOOR]]),
-                                    series([self.cfg[CONF_HEAT_POWER]]), series([self.cfg[CONF_TANK]]),
-                                    params, lat, lon, tz)
+                sr, so = series(room_ids), series([self.cfg[CONF_OUTDOOR]])
+                sp_, st_ = series([self.cfg[CONF_HEAT_POWER]]), series([self.cfg[CONF_TANK]])
+
+                def first(d):
+                    return datetime.fromtimestamp(min(d) * 3600, timezone.utc).date().isoformat() if d else "none"
+
+                new = hl.build_days(sr, so, sp_, st_, params, lat, lon, tz)
+                _LOGGER.info("heat-loss history: room %d h from %s, outdoor %d h from %s, heat %d h from %s, tank %d h -> %d days "
+                             "(%s)", len(sr), first(sr), len(so), first(so), len(sp_), first(sp_), len(st_), len(new),
+                             ", ".join(f"{k}:{len(v)}" for k, v in res.items()))
                 return new
 
             new = await get_instance(self.hass).async_add_executor_job(job)
