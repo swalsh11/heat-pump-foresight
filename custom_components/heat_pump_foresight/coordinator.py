@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from . import hpf_core as core
 from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
                     CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
-                    STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_HEAT_POWER, CONF_UA_PRIOR, CONF_HIST_EXTRA)
+                    STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_HEAT_POWER, CONF_UA_PRIOR, CONF_HIST_EXTRA, CONF_GAINS_ENTITY)
 from . import heatloss as hl
 from . import schedule as sched
 from .gather import _f as _num, build_inputs, manual_tariff, parse_gains
@@ -278,6 +278,16 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         except ValueError as ex:
             _LOGGER.warning("internal gains setting ignored: %s", ex)
             gains = parse_gains("")
+        gains_src = "typed" if (self.cfg.get(CONF_GAINS) or "").strip() else "default"
+        gent = self.cfg.get(CONF_GAINS_ENTITY)
+        gst = self.hass.states.get(gent) if gent else None
+        arr = gst.attributes.get("profile_w_by_hour") if gst is not None else None
+        if isinstance(arr, (list, tuple)) and len(arr) == 24:
+            try:
+                gains, gains_src = tuple(float(x) for x in arr), "sensor"
+            except (TypeError, ValueError):
+                pass
+        self._gains_src = gains_src
         self.params = replace(core.Params(), internal_gain_w_by_hour=gains,
                               ber_hli_w_per_k_m2=float(self.cfg.get(CONF_BER_HLI) or 2.0),
                               floor_area_m2=float(self.cfg.get(CONF_FLOOR_AREA) or 100.0),
@@ -342,7 +352,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "model_over_ber": round(core.model_ua_w_per_k(self.params) / max(1.0, core.ber_ua_w_per_k(self.params)), 2),
                 "design_loss_kw_model_at_minus3c": round(core.model_ua_w_per_k(self.params) * 24 / 1000.0, 2),
                 "design_loss_kw_ber_at_minus3c": round(core.ber_ua_w_per_k(self.params) * 24 / 1000.0, 2),
-                "mean_internal_gain_w": round(sum(self.params.internal_gain_w_by_hour) / 24.0), "fabric_temp": round(self.tm, 2) if self.tm is not None else None, "tariff": "manual" if tariff else "price_series",
+                "mean_internal_gain_w": round(sum(self.params.internal_gain_w_by_hour) / 24.0), "gains_source": getattr(self, "_gains_src", "default"), "fabric_temp": round(self.tm, 2) if self.tm is not None else None, "tariff": "manual" if tariff else "price_series",
                 "price_now_c": round(inp.price_c[0], 2), "export_c": round(self.params.export_c_per_kwh, 2), "calibration": "calibrated" if calibrated else "raw",
                 "updated": now.isoformat()},
         }

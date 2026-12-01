@@ -23,6 +23,7 @@ CONF_GAINS = "internal_gains_w"
 CONF_HEAT_POWER = "heat_power_entity"
 CONF_UA_PRIOR = "ua_prior_w_per_k"
 CONF_HIST_EXTRA = "history_indoor_extra"
+CONF_GAINS_ENTITY = "gains_entity"
 CONF_LAT = "lat"
 CONF_LON = "lon"
 
@@ -49,7 +50,8 @@ DEFAULTS = {
     CONF_HEAT_POWER: "sensor.power_heatpump_heatmeter_power",   # heat delivered, W (a measurement with long-term statistics)
     CONF_UA_PRIOR: 200.0,       # starting assumption for the heat-loss estimator, W/K
     CONF_HIST_EXTRA: "",        # older room-sensor statistic ids, comma separated (optional)
-    CONF_GAINS: "",             # 24 comma-separated W by local hour; blank = flat 650 W
+    CONF_GAINS: "",
+    CONF_GAINS_ENTITY: "",      # optional: a sensor with an attribute profile_w_by_hour (24 values), e.g. Useful Gains             # 24 comma-separated W by local hour; blank = flat 650 W
 }
 
 # Effective prices (Options > Electricity rates), cents/kWh INCLUDING VAT and any discount: what you
