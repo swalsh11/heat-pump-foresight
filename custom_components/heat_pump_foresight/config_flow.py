@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.helpers import selector
 
 from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_TANK,
-                    CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_GAINS_ENTITY, CONF_LOSS_EVENTS, CONF_HIST_OUT_EXTRA, CONF_HEAT_POWER, CONF_HIST_EXTRA, CONF_UA_PRIOR, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, CONF_TARIFF, CONF_WEATHER, DEFAULTS, DOMAIN, MANUAL_DEFAULTS, SCHED_LEARN, SCHED_TYPED, TARIFF_MANUAL, TARIFF_SERIES)
+                    CONF_AUTO_LOCK, CONF_NOTIFY, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_GAINS_ENTITY, CONF_LOSS_EVENTS, CONF_HIST_OUT_EXTRA, CONF_HEAT_POWER, CONF_HIST_EXTRA, CONF_UA_PRIOR, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, CONF_TARIFF, CONF_WEATHER, DEFAULTS, DOMAIN, MANUAL_DEFAULTS, SCHED_LEARN, SCHED_TYPED, TARIFF_MANUAL, TARIFF_SERIES)
 
 HOUR_KEYS = ("m_night_start_h", "m_night_end_h", "m_peak_start_h", "m_peak_end_h")
 
@@ -67,6 +67,8 @@ def _house_schema(cur: dict) -> vol.Schema:
         vol.Required(CONF_UA_PRIOR, default=float(cur.get(CONF_UA_PRIOR, DEFAULTS[CONF_UA_PRIOR]))): _num(20, 1000),
         vol.Optional(CONF_HIST_OUT_EXTRA, description={"suggested_value": cur.get(CONF_HIST_OUT_EXTRA, "")}): selector.TextSelector(),
         vol.Optional(CONF_HIST_EXTRA, description={"suggested_value": cur.get(CONF_HIST_EXTRA, "")}): selector.TextSelector(),
+        vol.Required(CONF_AUTO_LOCK, default=bool(cur.get(CONF_AUTO_LOCK, False))): bool,
+        vol.Optional(CONF_NOTIFY, description={"suggested_value": cur.get(CONF_NOTIFY, "")}): selector.TextSelector(),
     })
 
 

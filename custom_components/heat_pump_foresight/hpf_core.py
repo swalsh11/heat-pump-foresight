@@ -67,6 +67,8 @@ class Params:
     # Useful internal gains (appliances and people), W by local hour of day. Placeholder: flat 650 W; enter your own
     # in Configure > House (e.g. 0.65 x the rest-of-house electricity plus about 4 people).
     internal_gain_w_by_hour: Tuple[float, ...] = (650.0,) * 24
+    gain_scale: float = 1.0                # learned scale on the internal-gain profile (learn.py)
+    bias_w_by_hour: Tuple[float, ...] = (0.0,) * 24   # learned per-hour heat bias, W (learn.py)
     # Reference only: the BER/DEAP heat loss indicator and floor area (HLI x area = calculated loss coefficient).
     ber_hli_w_per_k_m2: float = 2.0
     floor_area_m2: float = 100.0
@@ -330,6 +332,17 @@ def _disc_for(p: "Params", dt_h: float):
     return _disc2(p.ca_kwh_per_k, p.cm_kwh_per_k, p.r_am_k_per_kw, p.r_ao_k_per_kw, p.r_mo_k_per_kw, dt_h)
 
 
+def ti_response_per_kw(p: "Params", hours: float = 1.0, step_min: int = 30) -> float:
+    """Indoor-air temperature rise (K) after ``hours`` of 1 kW of extra heat into the air node,
+    starting from rest. Converts a prediction error into an equivalent unmodelled power."""
+    dt = step_min / 60.0
+    E, Bd = _disc_for(p, dt)
+    ti = tm = 0.0
+    for _ in range(max(1, int(round(hours / dt)))):
+        ti, tm = (E[0][0] * ti + E[0][1] * tm + Bd[0][0] * 1.0, E[1][0] * ti + E[1][1] * tm + Bd[1][0] * 1.0)
+    return ti
+
+
 def model_ua_w_per_k(p: "Params") -> float:
     """Steady-state heat loss coefficient of the two-node model (W/K): air->outdoors plus air->mass->outdoors."""
     return 1000.0 * (1.0 / p.r_ao_k_per_kw + 1.0 / (p.r_am_k_per_kw + p.r_mo_k_per_kw))
@@ -387,7 +400,8 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
         loss_kw_per_k = (p.ua_w_per_k + p.k_wind_w_per_k_per_ms * inp.wind_ms[k]) / 1000.0
         hour = _local_hour(inp.start, k, inp.step_min)
         if two:
-            gain_kw = (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w + p.internal_gain_w_by_hour[hour]) / 1000.0
+            gain_kw = (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w
+                       + p.internal_gain_w_by_hour[hour] * p.gain_scale + p.bias_w_by_hour[hour]) / 1000.0
         else:
             gain_kw = (p.k_solar_w * inp.solar_idx[k] + p.q_int_w) / 1000.0
         draw = p.dhw_draw_kwh_by_hour[hour] * dt
@@ -510,7 +524,8 @@ def rollout_with_heat(p: Params, inp: Inputs, q_space_kw: Sequence[float]) -> Li
         tm = inp.tm0 if inp.tm0 is not None else mass_steady(p, ti, inp.t_out[0])
         for k in range(inp.n):
             hour = _local_hour(inp.start, k, inp.step_min)
-            u0 = q_space_kw[k] + (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w + p.internal_gain_w_by_hour[hour]) / 1000.0
+            u0 = q_space_kw[k] + (p.k_solar_2n_w * inp.solar_idx[k] + p.q_bias_2n_w
+                                  + p.internal_gain_w_by_hour[hour] * p.gain_scale + p.bias_w_by_hour[hour]) / 1000.0
             ti, tm = (E[0][0] * ti + E[0][1] * tm + Bd[0][0] * u0 + Bd[0][1] * inp.t_out[k],
                       E[1][0] * ti + E[1][1] * tm + Bd[1][0] * u0 + Bd[1][1] * inp.t_out[k])
             out.append(ti)
@@ -728,32 +743,43 @@ class AccuracyTracker:
         self.step_min = step_min
         self.preds: Dict[datetime, List[Tuple[float, float]]] = {}   # target -> [(lead_h, pred)]
         self.errs: Dict[float, List[Tuple[datetime, float]]] = {h: [] for h in self.leads_h}
+        self.ctx: Dict[datetime, dict] = {}      # 1 h-lead regressors, for the online calibrator
+        self.scored: List[dict] = []             # 1 h-lead pairs scored by the last observe()
 
-    def record(self, made_at: datetime, ti_end_of_slot: Sequence[float]) -> None:
+    def record(self, made_at: datetime, ti_end_of_slot: Sequence[float], ctx: Optional[dict] = None) -> None:
         for k, v in enumerate(ti_end_of_slot):
             tgt = made_at + timedelta(minutes=self.step_min * (k + 1))
             lead = self.step_min * (k + 1) / 60.0
             if lead in self.leads_h:
                 self.preds.setdefault(tgt, []).append((lead, v))
+                if lead == 1.0 and ctx is not None:
+                    self.ctx[tgt] = ctx
 
     def observe(self, now: datetime, actual: float, tol_min: int = 15) -> None:
+        self.scored = []
         for tgt in [t for t in self.preds if abs((t - now).total_seconds()) <= tol_min * 60]:
+            c = self.ctx.pop(tgt, None)
             for lead, pred in self.preds.pop(tgt):
                 self.errs[lead].append((now, pred - actual))
+                if lead == 1.0 and c is not None:
+                    self.scored.append({**c, "err": actual - pred})
         cut = now - timedelta(hours=self.keep_h)
         for lead in self.errs:
             self.errs[lead] = [e for e in self.errs[lead] if e[0] >= cut]
         for t in [t for t in self.preds if t < now - timedelta(minutes=tol_min + 1)]:
             self.preds.pop(t)
+            self.ctx.pop(t, None)
 
     def to_dict(self) -> dict:
-        return {"preds": [[t.isoformat(), [[l, v] for l, v in ps]] for t, ps in self.preds.items()],
+        return {"ctx": [[t.isoformat(), c] for t, c in self.ctx.items()],
+                "preds": [[t.isoformat(), [[l, v] for l, v in ps]] for t, ps in self.preds.items()],
                 "errs": {str(l): [[t.isoformat(), e] for t, e in es] for l, es in self.errs.items()}}
 
     def load_dict(self, d: dict) -> None:
         try:
             self.preds = {datetime.fromisoformat(t): [(float(l), float(v)) for l, v in ps]
                           for t, ps in d.get("preds", [])}
+            self.ctx = {datetime.fromisoformat(t): dict(c) for t, c in d.get("ctx", [])}
             for lead in self.leads_h:
                 es = d.get("errs", {}).get(str(lead)) or d.get("errs", {}).get(str(float(lead))) or []
                 self.errs[lead] = [(datetime.fromisoformat(t), float(e)) for t, e in es]

@@ -47,10 +47,11 @@ def test_short_forecast_is_flagged():
 
 
 def test_shadow_only_no_actuator_calls():
-    """The integration may only call the read-only weather forecast service."""
+    """The integration may only call the read-only weather forecast service and post
+    notifications (persistent_notification, plus an optional user-chosen notify service)."""
     src = "\n".join(p.read_text() for p in PKG_DIR.glob("*.py"))
     calls = re.findall(r"async_call\(\s*\"(\w+)\",\s*\"(\w+)\"", src)
-    assert calls == [("weather", "get_forecasts")], calls
+    assert calls == [("weather", "get_forecasts"), ("persistent_notification", "create")], calls
     assert "set_temperature" not in src and "turn_on" not in src
 
 

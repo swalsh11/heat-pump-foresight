@@ -15,10 +15,11 @@ from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import hpf_core as core
-from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
+from .const import (CONF_AUTO_LOCK, CONF_NOTIFY, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
                     CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
                     STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_HEAT_POWER, CONF_UA_PRIOR, CONF_HIST_EXTRA, CONF_GAINS_ENTITY, CONF_LOSS_EVENTS, CONF_HIST_OUT_EXTRA)
 from . import heatloss as hl
+from . import learn
 from . import schedule as sched
 from .gather import _f as _num, build_inputs, manual_tariff, parse_gains
 from .tariff_compare import compare
@@ -48,6 +49,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         self._hl_out: tuple = (None, {"reason": "not computed yet"})
         self._acc_store = Store(hass, 1, "heat_pump_foresight_accuracy")
         self._acc_loaded = False
+        self.cal = learn.Calibrator(auto_lock=bool(self.cfg.get(CONF_AUTO_LOCK)))
+        self._cal_store = Store(hass, 1, "heat_pump_foresight_calibration")
         self._mass_store = Store(hass, 1, "heat_pump_foresight_mass")
         self.tm: float | None = None            # fabric (mass) node temperature estimate
         self._mass_prev: tuple | None = None    # (ta, to, utc timestamp) at the last update
@@ -315,6 +318,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                               ber_hli_w_per_k_m2=float(self.cfg.get(CONF_BER_HLI) or 2.0),
                               floor_area_m2=float(self.cfg.get(CONF_FLOOR_AREA) or 100.0),
                               **({"export_c_per_kwh": exp} if exp is not None else {}))
+        self.params = self.cal.apply(self.params)
         await self._update_heat_loss()
         await self._update_mass(now, _num(self._state(CONF_INDOOR)), _num(self._state(CONF_OUTDOOR)))
         inp, issues = build_inputs(
@@ -333,13 +337,28 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             saved_acc = await self._acc_store.async_load()
             if saved_acc:
                 self.tracker.load_dict(saved_acc)
+            saved_cal = await self._cal_store.async_load()
+            if saved_cal:
+                self.cal.load_dict(saved_cal)
+                self.cal.auto_lock = bool(self.cfg.get(CONF_AUTO_LOCK))
         self.tracker.observe(now, inp.ti0)
+        for s_ in self.tracker.scored:
+            self.cal.update(s_["hour"], s_["err"], s_["resp"], s_["solar"], s_["gain_kw"])
+        if self.tracker.scored:
+            await self._cal_store.async_save(self.cal.to_dict())
+        await self._handle_learning_events()
         pl = await self.hass.async_add_executor_job(core.plan, self.params, inp, self.prev_setpoint)
         self.prev_setpoint = pl.setpoints[0]
         # Shadow mode: the house follows the real schedule, not the plan, so the
         # prediction to score is the baseline trajectory. Scoring the plan's
         # (colder) trajectory against the real room made a false -0.6 K bias.
-        self.tracker.record(inp.start, pl.baseline.ti)
+        n2 = min(2, len(inp.solar_idx))
+        h0 = core._local_hour(inp.start, 0, inp.step_min)
+        self.tracker.record(inp.start, pl.baseline.ti, {
+            "hour": h0, "solar": sum(inp.solar_idx[:n2]) / n2,
+            "gain_kw": sum(self.params.internal_gain_w_by_hour[core._local_hour(inp.start, k, inp.step_min)]
+                           for k in range(n2)) / n2 / 1000.0,
+            "resp": core.ti_response_per_kw(self.params, 1.0, inp.step_min)})
         await self._acc_store.async_save(self.tracker.to_dict())
         cmp = None
         try:
@@ -371,6 +390,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "min_ti": round(min(sim.ti), 2), "max_ti": round(max(sim.ti), 2)}),
             "schedule": (sched_label, sched_attrs),
             "heat_loss": self._hl_out,
+            "learning": (self.cal.status, self.cal.summary()),
             "tariff_compare": ((cmp["saving_c"], {"basis": "dynamic series assumed all-in c/kWh; bill stays fixed", **cmp})
                                if cmp else (None, {"reason": "dynamic price series missing or incomplete"})),
             "accuracy": (summ.get("rmse_24h") if summ.get("rmse_24h") is not None else None, dict(summ)),
@@ -396,6 +416,44 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                 "price_now_c": round(inp.price_c[0], 2), "export_c": round(self.params.export_c_per_kwh, 2), "calibration": "calibrated" if calibrated else "raw",
                 "updated": now.isoformat()},
         }
+
+    async def _handle_learning_events(self) -> None:
+        msgs = {
+            "converged": ("Foresight calibration has converged",
+                          "The learned corrections have stopped moving and the 1 h error has stopped improving. "
+                          "Set select.hpf_learning_mode to 'locked' to freeze it (or enable auto-lock in Options > House)."),
+            "locked": ("Foresight calibration locked", "Learned corrections are frozen. Error is now watched against the error at lock time."),
+            "diverged": ("Foresight calibration has DIVERGED",
+                         "The locked model's 1 h error is well above the error when it was locked. Conditions may have changed "
+                         "(new insulation, MVHR, sensor move). Set select.hpf_learning_mode to 'learn' to re-learn."),
+            "diverging": ("Foresight calibration is diverging",
+                          "A learned correction is pinned at its limit or the error is rising while learning. Check sensors and house changes."),
+        }
+        for ev in self.cal.pop_events():
+            title, body = msgs.get(ev["kind"], ("Foresight learning event", ev["kind"]))
+            r = ev.get("rmse")
+            body = f"{body} (1 h RMSE {r:.2f} K, {ev['n']} samples)" if r is not None else body
+            await self._notify(title, body, f"hpf_learning_{ev['kind']}")
+        await self._cal_store.async_save(self.cal.to_dict())
+
+    async def _notify(self, title: str, message: str, nid: str) -> None:
+        try:
+            await self.hass.services.async_call("persistent_notification", "create",
+                                                {"title": title, "message": message, "notification_id": nid})
+            svc = (self.cfg.get(CONF_NOTIFY) or "").strip()
+            if svc.startswith("notify.") and "." in svc:
+                dom, name = svc.split(".", 1)
+                await self.hass.services.async_call(dom, name, {"title": title, "message": message})
+        except Exception as ex:  # noqa: BLE001 - a failed notification must never break the plan
+            _LOGGER.warning("learning notification failed: %s", ex)
+
+    async def set_learning_mode(self, mode: str) -> None:
+        if mode == learn.MODE_LOCKED:
+            self.cal.lock()
+        else:
+            self.cal.unlock()
+        await self._handle_learning_events()
+        await self.async_request_refresh()
 
     def _comfort_credit_c(self, pl, inp) -> float:
         """Value of the colder average indoor temperature the plan accepts (c).

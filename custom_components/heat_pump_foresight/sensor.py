@@ -17,6 +17,7 @@ SENSORS = (
     ("schedule", "Foresight setpoint schedule", None),
     ("heat_loss", "Foresight heat loss estimate", "W/K"),
     ("tariff_compare", "Foresight dynamic tariff shadow", "c"),
+    ("learning", "Foresight learning", None),
     ("status", "Foresight shadow status", None),
 )
 

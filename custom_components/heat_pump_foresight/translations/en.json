@@ -80,6 +80,8 @@
           "internal_gains_w": "Useful internal gains, 24 values in W by local hour",
           "heat_power_entity": "Heat delivered to the home (W; needs long-term statistics)",
           "ua_prior_w_per_k": "Heat-loss starting assumption (W/K)",
+          "auto_lock_learning": "Lock the learned calibration automatically once converged",
+          "notify_service": "Notify service for learning events (optional, e.g. notify.mobile_app_phone)",
           "history_indoor_extra": "Older room-sensor statistic ids for the heat-loss history (comma separated, optional)",
           "gains_entity": "Useful-gains sensor with profile_w_by_hour (optional; overrides the typed profile)",
           "loss_events": "Dated changes to the house for the heat-loss before/after comparison (one per line: YYYY-MM-DD label)",
