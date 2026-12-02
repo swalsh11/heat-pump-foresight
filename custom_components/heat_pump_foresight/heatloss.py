@@ -88,7 +88,7 @@ def build_days(room: Dict[int, float], outdoor: Dict[int, float], heat_w: Dict[i
                 q_kwh += 0.0 if is_dhw else Pf[k] / 1000.0
                 t_mid = datetime.fromtimestamp(k * 3600 + 1800, timezone.utc)
                 local_h = t_mid.astimezone(tz).hour
-                s = core.solar_index_ew(t_mid, None, lat, lon)
+                s = core.solar_index_faces(t_mid, None, p.solar_faces, lat, lon)
                 g_kwh += (p.internal_gain_w_by_hour[local_h] + p.k_solar_2n_w * s + p.q_bias_2n_w) / 1000.0
             i0, i1 = idx[0], idx[-1]
             de = p.ca_kwh_per_k * (ta[i1] - ta[i0]) + p.cm_kwh_per_k * (tm[i1] - tm[i0])

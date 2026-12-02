@@ -38,7 +38,7 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
                  pv_today: Any, pv_tomorrow: Any,
                  tariff: Optional[Dict[str, Any]] = None,
                  setpoint_base: Optional[List[float]] = None,
-                 tm0: Optional[float] = None) -> Tuple[Optional[core.Inputs], List[str]]:
+                 tm0: Optional[float] = None, faces=None) -> Tuple[Optional[core.Inputs], List[str]]:
     """Return (Inputs or None, issues). None means indoor temperature unavailable."""
     start = now_utc.replace(minute=(now_utc.minute // step) * step, second=0, microsecond=0)
     starts = core.slot_starts(start, step, n)
@@ -63,7 +63,8 @@ def build_inputs(now_utc: datetime, step: int, n: int, lat: float, lon: float,
     t_out = core.fill_missing(core.resample_hourly(tp, starts, step), to_now if to_now is not None else 8.0)
     wind = core.fill_missing(core.resample_hourly(wp, starts, step), 4.0)
     cloud = core.fill_missing(core.resample_hourly(cp, starts, step), 70.0)
-    solar = [core.solar_index_ew(s + timedelta(minutes=step / 2), cl, lat, lon) for s, cl in zip(starts, cloud)]
+    fc = tuple(faces) if faces else ((90.0, 0.5), (270.0, 0.5))
+    solar = [core.solar_index_faces(s + timedelta(minutes=step / 2), cl, fc, lat, lon) for s, cl in zip(starts, cloud)]
 
     price_sp = None
     if tariff is not None:
@@ -126,3 +127,38 @@ def parse_gains(text: str, default: float = 650.0) -> Tuple[float, ...]:
     if any(not 0 <= v <= 5000 for v in out):
         raise ValueError("each value must be between 0 and 5000 W")
     return out
+
+
+# Solar gain per m2 of glazing at full index, W/m2. Calibrated so the reference house (20.1 m2 of
+# east+west triple glazing, g = 0.38) gets the 1465 W per unit index that was fitted for it.
+SOLAR_W_PER_M2 = 72.8
+REF_G = 0.38
+
+
+def parse_glazing(text: str, g_value: float = REF_G):
+    """Glazing by direction, one opening group per line: ``bearing_deg  area_m2  [shading 0..1]``.
+    The bearing is the compass direction the window FACES (west = 270). Blank = the default east+west split.
+    Returns (faces, k_solar_w): faces = ((bearing, share), ...), k_solar_w = W per unit solar index.
+    Raises ValueError on bad text."""
+    rows = []
+    for ln in (text or "").replace(";", "\n").splitlines():
+        parts = ln.replace(",", " ").split()
+        if not parts or parts[0].startswith("#"):
+            continue
+        if len(parts) not in (2, 3):
+            raise ValueError(f"line '{ln.strip()}': expected 'bearing area [shading]'")
+        az, area = float(parts[0]), float(parts[1])
+        shade = float(parts[2]) if len(parts) == 3 else 1.0
+        if not 0 <= az <= 360 or not 0 < area <= 200 or not 0 <= shade <= 1:
+            raise ValueError(f"line '{ln.strip()}': bearing 0-360, area 0-200 m2, shading 0-1")
+        rows.append((az % 360.0, area * shade))
+    if not rows:
+        return None, None
+    tot = sum(a for _, a in rows)
+    if tot <= 0:
+        raise ValueError("total effective glazing area is zero")
+    shares: Dict[float, float] = {}
+    for az, a in rows:
+        shares[az] = shares.get(az, 0.0) + a
+    faces = tuple((az, a / tot) for az, a in sorted(shares.items()))
+    return faces, SOLAR_W_PER_M2 * tot * (g_value / REF_G)

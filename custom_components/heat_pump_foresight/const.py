@@ -26,6 +26,8 @@ CONF_HIST_EXTRA = "history_indoor_extra"
 CONF_GAINS_ENTITY = "gains_entity"
 CONF_LOSS_EVENTS = "loss_events"
 CONF_HIST_OUT_EXTRA = "history_outdoor_extra"
+CONF_GLAZING = "glazing"
+CONF_GLAZING_G = "glazing_g"
 CONF_AUTO_LOCK = "auto_lock_learning"
 CONF_NOTIFY = "notify_service"
 CONF_LAT = "lat"
@@ -57,6 +59,8 @@ DEFAULTS = {
     CONF_HIST_OUT_EXTRA: "",    # older outdoor-sensor statistic ids, comma separated (optional)        # older room-sensor statistic ids, comma separated (optional)
     CONF_GAINS: "",
     CONF_LOSS_EVENTS: "",       # dated changes to the house, one per line: 2025-01-15 MVHR fitted
+    CONF_GLAZING: "",           # glazing by direction, one line per group: bearing_deg area_m2 [shading 0..1]; blank = east+west split
+    CONF_GLAZING_G: 0.38,       # window solar transmittance (g-value); 0.38 = triple glazed
     CONF_AUTO_LOCK: False,      # lock the learned calibration automatically once it has converged
     CONF_NOTIFY: "",            # optional notify service for learning events, e.g. notify.mobile_app_phone
     CONF_GAINS_ENTITY: "",      # optional: a sensor with an attribute profile_w_by_hour (24 values), e.g. Useful Gains             # 24 comma-separated W by local hour; blank = flat 650 W

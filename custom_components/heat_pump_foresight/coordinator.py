@@ -15,13 +15,13 @@ from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import hpf_core as core
-from .const import (CONF_AUTO_LOCK, CONF_NOTIFY, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
+from .const import (CONF_AUTO_LOCK, CONF_GLAZING, CONF_GLAZING_G, CONF_NOTIFY, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
                     CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
                     STEP_MIN, TARIFF_MANUAL, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_HEAT_POWER, CONF_UA_PRIOR, CONF_HIST_EXTRA, CONF_GAINS_ENTITY, CONF_LOSS_EVENTS, CONF_HIST_OUT_EXTRA)
 from . import heatloss as hl
 from . import learn
 from . import schedule as sched
-from .gather import _f as _num, build_inputs, manual_tariff, parse_gains
+from .gather import _f as _num, build_inputs, manual_tariff, parse_gains, parse_glazing
 from .tariff_compare import compare
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +36,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                          update_interval=timedelta(minutes=STEP_MIN))
         self.cfg = {**DEFAULTS, **entry.data, **entry.options}
         self.params = core.Params()
+        self.params_base = self.params
         self.tracker = core.AccuracyTracker(step_min=STEP_MIN)
         self.prev_setpoint: float | None = None
         self.log_path = hass.config.path(LOG_FILE)
@@ -193,7 +194,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             self._hl_loaded = True
         extra_ids = [x.strip() for x in (self.cfg.get(CONF_HIST_EXTRA) or "").split(",") if x.strip()]
         sig = "|".join([self.cfg[CONF_INDOOR], *extra_ids, self.cfg[CONF_OUTDOOR], self.cfg.get(CONF_HIST_OUT_EXTRA) or "", self.cfg[CONF_HEAT_POWER],
-                        self.cfg[CONF_TANK], ",".join(f"{x:.0f}" for x in self.params.internal_gain_w_by_hour)])
+                        self.cfg[CONF_TANK], ",".join(f"{x:.0f}" for x in self.params_base.internal_gain_w_by_hour),
+                        ",".join(f"{a:.0f}:{w:.2f}" for a, w in self.params_base.solar_faces), f"{self.params_base.k_solar_2n_w:.0f}"])
         if getattr(self, "_hl_sig", None) != sig:     # inputs changed: the old daily balances no longer apply, rebuild
             if self._hl_days:
                 _LOGGER.info("heat-loss inputs changed: rebuilding the daily history")
@@ -213,7 +215,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             lat = self.cfg.get(CONF_LAT) or self.hass.config.latitude
             lon = self.cfg.get(CONF_LON) or self.hass.config.longitude
             prior = float(self.cfg.get(CONF_UA_PRIOR) or hl.PRIOR_W_PER_K)
-            params = self.params
+            params = self.params_base
 
             def job():
                 res = statistics_during_period(self.hass, start, end, set(ids), "hour", None, {"mean"})
@@ -318,6 +320,14 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                               ber_hli_w_per_k_m2=float(self.cfg.get(CONF_BER_HLI) or 2.0),
                               floor_area_m2=float(self.cfg.get(CONF_FLOOR_AREA) or 100.0),
                               **({"export_c_per_kwh": exp} if exp is not None else {}))
+        try:
+            faces, k_sol = parse_glazing(self.cfg.get(CONF_GLAZING) or "", float(self.cfg.get(CONF_GLAZING_G) or 0.38))
+        except ValueError as ex:
+            _LOGGER.warning("glazing setting ignored: %s", ex)
+            faces, k_sol = None, None
+        if faces:
+            self.params = replace(self.params, solar_faces=faces, k_solar_2n_w=k_sol)
+        self.params_base = self.params          # before learned corrections: the heat-loss estimator must not chase them
         self.params = self.cal.apply(self.params)
         await self._update_heat_loss()
         await self._update_mass(now, _num(self._state(CONF_INDOOR)), _num(self._state(CONF_OUTDOOR)))
@@ -327,7 +337,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
             self.cfg.get(CONF_LON) or self.hass.config.longitude,
             forecast, series,
             self._state(CONF_INDOOR), self._state(CONF_OUTDOOR), self._state(CONF_TANK),
-            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), tariff, sp_base, self.tm)
+            self._state(CONF_PV_TODAY), self._state(CONF_PV_TOMORROW), tariff, sp_base, self.tm,
+            faces=self.params.solar_faces)
         if inp is None:
             # Inputs are often not ready right after a restart: retry in a minute, not in 30.
             async_call_later(self.hass, 60, self._retry)

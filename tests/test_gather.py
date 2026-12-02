@@ -310,3 +310,37 @@ def test_event_before_after_matches_outdoor_temperature():
     except ValueError:
         pass
     assert "note" in hl.compare_event(rows[:185], rows[180]["d"])
+
+
+def test_parse_glazing_and_faces():
+    g = _load("gather")
+    assert g.parse_glazing("") == (None, None)
+    faces, k = g.parse_glazing("260 8.7\n80 11.4\n170 0.54\n350 1.0")
+    assert abs(sum(w for _, w in faces) - 1.0) < 1e-9
+    assert {round(a) for a, _ in faces} == {80, 170, 260, 350}
+    assert 1400 < k < 1800                       # reference house is calibrated to ~1465 W
+    f2, k2 = g.parse_glazing("270 10 0.5; 90 10 1.0")
+    assert abs(dict(f2)[270.0] - 1 / 3) < 1e-9 and abs(k2 - 72.8 * 15) < 1e-6
+    _, k3 = g.parse_glazing("270 10", 0.76)
+    assert abs(k3 - 72.8 * 10 * 2) < 1e-6
+    for bad in ("270", "400 5", "270 -3", "270 5 2", "x y"):
+        try:
+            g.parse_glazing(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_solar_follows_aspect():
+    import hpf_core as core
+    from datetime import datetime, timezone
+    am = datetime(2026, 6, 21, 6, 0, tzinfo=timezone.utc)      # morning sun in the east
+    pm = datetime(2026, 6, 21, 18, 0, tzinfo=timezone.utc)
+    east, west = ((80.0, 1.0),), ((260.0, 1.0),)
+    assert core.solar_index_faces(am, 0, east) > 2 * core.solar_index_faces(am, 0, west)
+    assert core.solar_index_faces(pm, 0, west) > 2 * core.solar_index_faces(pm, 0, east)
+    ew = ((90.0, 0.5), (270.0, 0.5))
+    assert abs(core.solar_index_faces(am, 0, ew) - core.solar_index_ew(am, 0)) < 1e-12
+    noon = datetime(2026, 6, 21, 12, 0, tzinfo=timezone.utc)
+    south, north = ((180.0, 1.0),), ((0.0, 1.0),)
+    assert core.solar_index_faces(noon, 0, south) > core.solar_index_faces(noon, 0, north)

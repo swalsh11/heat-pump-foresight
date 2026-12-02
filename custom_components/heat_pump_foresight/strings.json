@@ -80,6 +80,8 @@
           "internal_gains_w": "Useful internal gains, 24 values in W by local hour",
           "heat_power_entity": "Heat delivered to the home (W; needs long-term statistics)",
           "ua_prior_w_per_k": "Heat-loss starting assumption (W/K)",
+          "glazing": "Glazing by direction (one line per group: bearing area_m2 [shading 0-1]; bearing = the way the window faces, west = 270)",
+          "glazing_g": "Window solar transmittance (g-value, 0.38 = triple glazed)",
           "auto_lock_learning": "Lock the learned calibration automatically once converged",
           "notify_service": "Notify service for learning events (optional, e.g. notify.mobile_app_phone)",
           "history_indoor_extra": "Older room-sensor statistic ids for the heat-loss history (comma separated, optional)",

@@ -67,6 +67,7 @@ class Params:
     # Useful internal gains (appliances and people), W by local hour of day. Placeholder: flat 650 W; enter your own
     # in Configure > House (e.g. 0.65 x the rest-of-house electricity plus about 4 people).
     internal_gain_w_by_hour: Tuple[float, ...] = (650.0,) * 24
+    solar_faces: Tuple[Tuple[float, float], ...] = ((90.0, 0.5), (270.0, 0.5))   # (bearing deg, weight): where the glazing faces
     gain_scale: float = 1.0                # learned scale on the internal-gain profile (learn.py)
     bias_w_by_hour: Tuple[float, ...] = (0.0,) * 24   # learned per-hour heat bias, W (learn.py)
     # Reference only: the BER/DEAP heat loss indicator and floor area (HLI x area = calculated loss coefficient).
@@ -226,12 +227,10 @@ def solar_position(when: datetime, lat: float = 53.3, lon: float = -6.3) -> Tupl
     return math.degrees(el), (math.degrees(az_s) + 180.0) % 360.0
 
 
-def solar_index_ew(when: datetime, cloud_pct: Optional[float], lat: float = 53.3, lon: float = -6.3) -> float:
-    """Solar-gain proxy for a house whose glazing faces EAST and WEST (the south wall shaded).
-
-    Clear-sky direct beam on a vertical east and a vertical west face (cos of the incidence angle, with air-mass
-    attenuation) plus a little diffuse, averaged over the two faces, times the cloud factor. It peaks in the
-    morning and the evening and is small at midday, unlike a south-facing or horizontal proxy."""
+def solar_index_faces(when: datetime, cloud_pct: Optional[float], faces: Sequence[Tuple[float, float]],
+                      lat: float = 53.3, lon: float = -6.3) -> float:
+    """Solar-gain proxy for glazing on any set of vertical faces. ``faces`` = (compass bearing the face
+    looks toward, weight); weights are the shares of the glazed area (normalised here)."""
     el, az = solar_position(when, lat, lon)
     if el <= 0.5:
         return 0.0
@@ -239,11 +238,20 @@ def solar_index_ew(when: datetime, cloud_pct: Optional[float], lat: float = 53.3
     cos_el = math.cos(math.radians(el))
     am = 1.0 / (sin_el + 0.50572 * (el + 6.07995) ** -1.6364)
     dni = 0.7 ** (am ** 0.678)
-    faces = [max(0.0, cos_el * math.cos(math.radians(az - a))) for a in (90.0, 270.0)]
-    direct = dni * sum(faces) / 2.0
+    tot = sum(w for _, w in faces) or 1.0
+    direct = dni * sum(w * max(0.0, cos_el * math.cos(math.radians(az - a))) for a, w in faces) / tot
     diffuse = 0.08 * sin_el
     c = 0.5 if cloud_pct is None else min(max(cloud_pct, 0.0), 100.0) / 100.0
     return (direct + diffuse) * (1 - 0.75 * c ** 3.4)
+
+
+def solar_index_ew(when: datetime, cloud_pct: Optional[float], lat: float = 53.3, lon: float = -6.3) -> float:
+    """Solar-gain proxy for a house whose glazing faces EAST and WEST (the south wall shaded).
+
+    Clear-sky direct beam on a vertical east and a vertical west face (cos of the incidence angle, with air-mass
+    attenuation) plus a little diffuse, averaged over the two faces, times the cloud factor. It peaks in the
+    morning and the evening and is small at midday, unlike a south-facing or horizontal proxy."""
+    return solar_index_faces(when, cloud_pct, ((90.0, 0.5), (270.0, 0.5)), lat, lon)
 
 
 def solar_index(when: datetime, cloud_pct: Optional[float], lat: float = 53.3,
