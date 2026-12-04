@@ -4,7 +4,7 @@ A forecast-aware model-predictive controller for the Altherma that decides the
 heating setpoint for the *next* 24–48 hours instead of reacting to the current
 room temperature. Working name: **`heat-pump-foresight`**.
 
-Companion to `heat-pump-anti-cycling` (app 1). As set out in "Relationship to
+Companion to `heat-pump-guardian` (app 1). As set out in "Relationship to
 app 1" below, this app largely **subsumes** app 1 rather than sitting beside it.
 
 ---

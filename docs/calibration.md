@@ -1,6 +1,6 @@
 # Probe calibration and sensor bias
 
-Both this project and [heat-pump-anti-cycling](https://github.com/swalsh11/heat-pump-anti-cycling)
+Both this project and [heat-pump-guardian](https://github.com/swalsh11/heat-pump-guardian)
 reason about heat output, and on this installation heat output is never
 measured — it is computed:
 
@@ -192,7 +192,7 @@ These two COPs bracket the truth. If the **heat meter** is the one over-reading:
 | **Oversize factor** | 2.6× | **3.0×** |
 
 That makes the central argument of
-[anti-cycling finding 14](https://github.com/swalsh11/heat-pump-anti-cycling/blob/main/REVIEW.md)
+[anti-cycling finding 14](https://github.com/swalsh11/heat-pump-guardian/blob/main/REVIEW.md)
 *stronger*, not weaker — the unit would be even more oversized relative to the
 load, and the case for scheduling over curve-nudging firmer. But every
 efficiency figure published in either repository moves.

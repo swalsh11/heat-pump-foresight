@@ -1,7 +1,7 @@
 # ===================================================================
 # Heat pump probe / flow CALIBRATION LAYER (Home Assistant package)
 # ===================================================================
-# Shared correction layer read by BOTH heat-pump-anti-cycling and
+# Shared correction layer read by BOTH heat-pump-guardian and
 # heat-pump-foresight, so neither app implements its own correction.
 # Method and evidence: docs/calibration.md.
 #

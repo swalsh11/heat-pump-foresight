@@ -12,7 +12,7 @@ forecasts — so the house gets ahead of the weather instead of chasing it.
 
 ## Why
 
-The companion project [heat-pump-anti-cycling](https://github.com/swalsh11/heat-pump-anti-cycling)
+The companion project [heat-pump-guardian](https://github.com/swalsh11/heat-pump-guardian)
 set out to stop short-cycling reactively, by nudging the weather-compensation
 curve when cycling was detected. Measuring the reference house in order to
 review that project produced three results that argue for a different
@@ -26,7 +26,7 @@ approach:
 
 Caveat carried over, and it matters: the first two of those depend on the
 unit's own heat meter, which is **not independently verified** — see
-[anti-cycling REVIEW.md finding 15](https://github.com/swalsh11/heat-pump-anti-cycling/blob/main/REVIEW.md).
+[anti-cycling REVIEW.md finding 15](https://github.com/swalsh11/heat-pump-guardian/blob/main/REVIEW.md).
 Phase 0 below resolves it before the model is trusted.
 
 ## The house model
@@ -114,7 +114,7 @@ It is a shadow-mode integration: it publishes `sensor.hpf_shadow_*` and never co
 
 ## Relationship to the other projects
 
-- **[heat-pump-anti-cycling](https://github.com/swalsh11/heat-pump-anti-cycling)** —
+- **[heat-pump-guardian](https://github.com/swalsh11/heat-pump-guardian)** —
   the reactive predecessor. Its short-cycle detector (`core.py`) is kept as
   **instrumentation**: the thing that measures whether this app is working. Its
   *actuator* path is intended to retire once this app can write, because two
