@@ -172,6 +172,7 @@ Validate the template math offline: `python3 tests/test_calibration_templates.py
 
 - **[docs/plan.md](docs/plan.md)** — the full design: model, controller, objective, phasing, risks.
 - **[docs/calibration.md](docs/calibration.md)** — probe bias, how it was measured without instruments, and what it cannot catch.
+- **[docs/field-notes-curve-and-setback.md](docs/field-notes-curve-and-setback.md)** — measured effect of a lower curve, shallow vs deep setback and the Madoka offset on short cycling (Nov 2026).
 
 ## License
 
