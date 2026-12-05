@@ -14,6 +14,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from . import design_curve
 from . import hpf_core as core
 from .const import (CONF_AUTO_LOCK, CONF_GLAZING, CONF_GLAZING_G, CONF_NOTIFY, CONF_FLOW_SCALE, CONF_INDOOR, CONF_LAT, CONF_LON, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY,
                     CONF_PV_TOMORROW, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, SCHED_TYPED, CONF_TANK, CONF_TARIFF, CONF_WEATHER, DEFAULTS, HORIZON_SLOTS, LOG_FILE,
@@ -36,6 +37,7 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
                          update_interval=timedelta(minutes=STEP_MIN))
         self.cfg = {**DEFAULTS, **entry.data, **entry.options}
         self.params = core.Params()
+        self.design_status = "built-in"
         self.params_base = self.params
         self.tracker = core.AccuracyTracker(step_min=STEP_MIN)
         self.prev_setpoint: float | None = None
@@ -291,6 +293,10 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         price_state = self.hass.states.get(self.cfg[CONF_PRICE])
         series = (price_state.attributes.get("series") if price_state else None) or []
         forecast = await self._forecast()
+        if getattr(self, "_design_path", None) is None:
+            self._design_path = self.hass.config.path("heat_pump_foresight", "ecodesign.json")
+            self.design_status = await self.hass.async_add_executor_job(design_curve.load_user_file, self._design_path)
+            _LOGGER.info("design curve: %s", self.design_status)
         if not self._sched_loaded:
             await self._load_schedule()
         if self.cfg.get(CONF_SCHED_MODE) != SCHED_TYPED:
@@ -319,6 +325,8 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         self.params = replace(core.Params(), internal_gain_w_by_hour=gains,
                               ber_hli_w_per_k_m2=float(self.cfg.get(CONF_BER_HLI) or 2.0),
                               floor_area_m2=float(self.cfg.get(CONF_FLOOR_AREA) or 100.0),
+                              # a valid user ecodesign file switches the planner to the manufacturer curve
+                              cop_model="design" if self.design_status.startswith("user file") else "carnot",
                               **({"export_c_per_kwh": exp} if exp is not None else {}))
         try:
             faces, k_sol = parse_glazing(self.cfg.get(CONF_GLAZING) or "", float(self.cfg.get(CONF_GLAZING_G) or 0.38))

@@ -53,9 +53,22 @@ Design values interpolated at the measured outdoor and mean flow temperature in 
 - To measure your own installation against the curve, run `design_compare.py` from
   [heat-pump-cycling](https://github.com/swalsh11/heat-pump-cycling).
 
+## Loading your own unit's data
+
+The built-in table is the EBLA06E3V3. For any other unit:
+
+1. Find its EN 14825 / EU 811/2013 data sheet (installer PDF, EPREL product database, or the SEAI/product register entry). You need **Pdh (kW) and COPd at Tj = −7, +2, +7, +12 °C**, for **35 °C flow** and, ideally, **55 °C flow** ("Average climate", heating).
+2. Create a template and fill it in:
+   `python3 tools/ecodesign_template.py new > ecodesign.json`
+   Add more temperatures (−10, −6 bivalent) if the sheet has them. Keep `pdh_kw` and `cop` per point. W55 may be left out: it is then estimated as 0.65 x the W35 COP (flagged in the status).
+3. Check it: `python3 tools/ecodesign_template.py check ecodesign.json` (prints COP and minimum output at −7/+2/+7/+12 °C, or says exactly what is wrong).
+4. Copy it to `<HA config>/heat_pump_foresight/ecodesign.json` and restart (or reload) the integration. A valid file switches the planner to `cop_model="design"`; an invalid one is ignored, the built-in table stays, and the reason is logged (`design curve: ...`).
+
+Rules the validator applies: at least 4 outdoor temperatures spanning one at or below 0 °C and one at or above 7 °C; `pdh_kw` 0.3–60; `cop` 1–12. The part-load capacities (the points below ~90% of full capacity) become the turndown floor, so enter the declared values unchanged.
+
 ## Using the curve in the planner (opt-in, off by default)
 
-`design_curve.py` holds the table above. Set `Params(cop_model="design")` to make the planner use it:
+`design_curve.py` holds the table above. Set `Params(cop_model="design")` (done automatically when a valid user file is present) to make the planner use it:
 
 - **COP** = interpolated design COP (outdoor, flow temp) × `design_cop_derate` (default 0.85; measured field/design ratio is 0.94–0.99 below 4 °C and 0.73–0.82 above 6 °C).
 - **Turndown floor** = declared part-load capacity (about 3.2–3.9 kW) instead of the assumed `q_min_kw` = 1.8 kW. Loads below it are treated as cycling, which is what the field data shows in mild weather.

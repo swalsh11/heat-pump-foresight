@@ -254,3 +254,33 @@ def test_design_curve_model():
     mild = core.simulate(p, mk(to=8.0), [20.8] * 48, dhw_starts=())
     base = core.simulate(Params(), mk(to=8.0), [20.8] * 48, dhw_starts=())
     assert mild.starts >= base.starts
+
+
+def test_user_design_file():
+    import json, os, tempfile
+    import design_curve as dc
+    ebla = json.load(open(pathlib.Path(__file__).resolve().parents[1] / "docs" / "data" / "ebla06e3v3_ecodesign.json"))
+    c = dc.parse(ebla)
+    assert math.isclose(c.w35[7][1], 6.30) and not c.estimated_w55
+    # W35-only file: W55 estimated
+    only35 = {"unit": "x", "points": {"W35": ebla["points"]["W35"]}}
+    assert dc.parse(only35).estimated_w55
+    for bad in ({}, {"points": {}}, {"points": {"W35": {"-7": {"pdh_kw": 6, "cop": 3}}}},
+                {"points": {"W35": {"2": {"pdh_kw": 4, "cop": 4}, "7": {"pdh_kw": 4, "cop": 5}, "9": {"pdh_kw": 4, "cop": 5}, "12": {"pdh_kw": 4, "cop": 6}}}},
+                {"points": {"W35": {"-7": {"pdh_kw": 6, "cop": 99}, "2": {"pdh_kw": 4, "cop": 4}, "7": {"pdh_kw": 4, "cop": 5}, "12": {"pdh_kw": 4, "cop": 6}}}}):
+        try:
+            dc.parse(bad)
+            assert False, bad
+        except dc.DesignDataError:
+            pass
+    d = tempfile.mkdtemp()
+    f = os.path.join(d, "e.json")
+    assert dc.load_user_file(f).startswith("built-in")
+    other = json.loads(json.dumps(ebla))
+    for t in other["points"]["W35"].values():
+        t["pdh_kw"] *= 2
+    json.dump(other, open(f, "w"))
+    assert dc.load_user_file(f).startswith("user file")
+    assert dc.min_output_kw(8.0) > 6.0                   # doubled capacities took effect
+    open(f, "w").write("{nope")
+    assert "ignored" in dc.load_user_file(f) and dc.active() is dc.BUILTIN
