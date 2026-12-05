@@ -1,0 +1,15 @@
+{
+ "unit": "Daikin Altherma 3 R monobloc EBLA06E(3)V3 6 kW (with EKHWSU150-300D3V3 cylinder)",
+ "source": "Manufacturer EU 811/2013 and 813/2013 ecodesign data sheet (EN 14511-2, EN 14825), Heating - Average climate",
+ "notes": [
+  "pdh_kw at Tj = +2, +7, +12 C are declared capacities at the part-load test points (Cdh = 1.00, i.e. no cycling degradation): read them as the unit's output at low modulation, not its maximum.",
+  "Pdh at -7 C, bivalent (-6 C) and TOL (-10 C) are full-capacity points.",
+  "Lab values: steady state, no defrost, no pump/standby extras beyond the standard. Real installations score lower."
+ ],
+ "rated": {"A7_W35": {"heat_kw": 6.00, "elec_kw": 1.24, "cop": 4.85}, "A7_W55": {"heat_kw": 5.80, "elec_kw": 2.15, "cop": 2.70}},
+ "prated_kw": 7.00, "scop": {"W35": 4.52, "W55": 3.28}, "tbiv_c": -6, "tol_c": -10,
+ "points": {
+  "W35": {"-10": {"pdh_kw": 6.00, "cop": 2.49}, "-7": {"pdh_kw": 6.00, "cop": 2.86}, "-6": {"pdh_kw": 6.10, "cop": 3.07}, "2": {"pdh_kw": 3.90, "cop": 4.25}, "7": {"pdh_kw": 3.20, "cop": 6.30}, "12": {"pdh_kw": 3.30, "cop": 7.78}},
+  "W55": {"-10": {"pdh_kw": 5.36, "cop": 1.53}, "-7": {"pdh_kw": 5.90, "cop": 1.98}, "-6": {"pdh_kw": 6.10, "cop": 2.12}, "2": {"pdh_kw": 3.90, "cop": 3.16}, "7": {"pdh_kw": 3.00, "cop": 4.49}, "12": {"pdh_kw": 3.30, "cop": 6.10}}
+ }
+}
