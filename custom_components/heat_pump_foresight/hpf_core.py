@@ -34,6 +34,11 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Sequence, Tuple
 
+try:  # package import in Home Assistant, flat import in the tests
+    from . import design_curve
+except ImportError:  # pragma: no cover
+    import design_curve  # type: ignore
+
 try:  # zoneinfo is stdlib on 3.9+, tzdata may be missing on odd installs
     from zoneinfo import ZoneInfo
     _DUBLIN = ZoneInfo("Europe/Dublin")
@@ -83,6 +88,10 @@ class Params:
     cop_min: float = 1.5
     cop_max: float = 8.0
     cycling_cop_penalty: float = 0.10      # fractional COP loss in a duty-cycled slot
+    # "carnot": eta x Carnot (default). "design": manufacturer ecodesign curve (design_curve.py) x design_cop_derate.
+    # "design" also takes q_min from the declared part-load capacity (about 3.2-3.9 kW) instead of q_min_kw.
+    cop_model: str = "carnot"
+    design_cop_derate: float = 0.85        # field/lab ratio: measured 0.94-0.99 below 4 C, 0.73-0.82 above 6 C
     # emitter: Tflow = Ti + emitter_a * Q_kw ** emitter_inv_n
     emitter_a: float = 6.3
     emitter_inv_n: float = 0.77
@@ -182,6 +191,18 @@ def carnot_cop(t_hot_c: float, t_cold_c: float, eta: float, p: Params) -> float:
     tc = t_cold_c - p.carnot_cold_offset_k + 273.15
     lift = max(th - tc, 8.0)
     return min(p.cop_max, max(p.cop_min, eta * th / lift))
+
+
+def space_cop(tflow: float, to: float, p: Params) -> float:
+    if p.cop_model == "design":
+        return min(p.cop_max, max(p.cop_min, p.design_cop_derate * design_curve.design_cop(to, tflow)))
+    return carnot_cop(tflow, to, p.eta_space, p)
+
+
+def q_min_for(to: float, tflow: float, p: Params) -> float:
+    if p.cop_model == "design":
+        return design_curve.min_output_kw(to, tflow)
+    return p.q_min_kw
 
 
 def flow_temp_for(q_kw: float, ti: float, p: Params) -> float:
@@ -451,13 +472,14 @@ def simulate(p: Params, inp: Inputs, setpoints: Sequence[float],
                 q_req = (p.c_kwh_per_k * (setpoints[k] - ti) / dt
                          + loss_kw_per_k * (ti - to) - gain_kw)
             if q_req >= 0.05:
-                if q_req < p.q_min_kw:
+                qmin = q_min_for(to, flow_temp_for(q_req, ti, p), p)
+                if q_req < qmin:
                     cyc = True
                     q_sp = q_req
                 else:
                     q_sp = min(q_req, p.q_max_kw)
-                tflow = flow_temp_for(max(q_sp, p.q_min_kw) if cyc else q_sp, ti, p)
-                cop = carnot_cop(tflow, to, p.eta_space, p)
+                tflow = flow_temp_for(max(q_sp, qmin) if cyc else q_sp, ti, p)
+                cop = space_cop(tflow, to, p)
                 if cyc:
                     cop *= (1 - p.cycling_cop_penalty)
                 e_sp = q_sp * dt / cop

@@ -240,3 +240,17 @@ def test_accuracy_tracker_roundtrip():
     assert len(b.preds) == len(a.preds)
     b.load_dict({"errs": "garbage"})
     assert b.summary()["n_1h"] == 0
+
+
+def test_design_curve_model():
+    import design_curve as dc
+    assert math.isclose(dc.design_cop(7, 35), 6.30) and math.isclose(dc.design_cop(7, 55), 4.49)
+    assert 4.49 < dc.design_cop(7, 45) < 6.30
+    assert 3.0 <= dc.min_output_kw(8.0) <= 3.5            # turndown floor, not 1.8
+    assert dc.min_output_kw(-10.0) <= 6.0
+    p = Params(cop_model="design")
+    assert core.q_min_for(8.0, 30.0, p) > 3.0 and core.q_min_for(8.0, 30.0, Params()) == 1.8
+    # at 8 C a 2.5 kW load now cycles (below 3.2 kW floor), whereas the default 1.8 kW floor would not
+    mild = core.simulate(p, mk(to=8.0), [20.8] * 48, dhw_starts=())
+    base = core.simulate(Params(), mk(to=8.0), [20.8] * 48, dhw_starts=())
+    assert mild.starts >= base.starts

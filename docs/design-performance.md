@@ -52,3 +52,12 @@ Design values interpolated at the measured outdoor and mean flow temperature in 
 - Turndown margin: demand below the part-load capacity (about 3.2-3.3 kW at 7-12 °C) means the unit will cycle.
 - To measure your own installation against the curve, run `design_compare.py` from
   [heat-pump-cycling](https://github.com/swalsh11/heat-pump-cycling).
+
+## Using the curve in the planner (opt-in, off by default)
+
+`design_curve.py` holds the table above. Set `Params(cop_model="design")` to make the planner use it:
+
+- **COP** = interpolated design COP (outdoor, flow temp) × `design_cop_derate` (default 0.85; measured field/design ratio is 0.94–0.99 below 4 °C and 0.73–0.82 above 6 °C).
+- **Turndown floor** = declared part-load capacity (about 3.2–3.9 kW) instead of the assumed `q_min_kw` = 1.8 kW. Loads below it are treated as cycling, which is what the field data shows in mild weather.
+
+The default stays `"carnot"`, so shadow output is unchanged until you opt in. Compare the two models' predicted starts and kWh on the same inputs before switching.
