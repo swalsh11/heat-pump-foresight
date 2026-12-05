@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.helpers import selector
 
 from .const import (CONF_FLOW_SCALE, CONF_INDOOR, CONF_OUTDOOR, CONF_PRICE, CONF_PV_TODAY, CONF_PV_TOMORROW, CONF_TANK,
-                    CONF_AUTO_LOCK, CONF_GLAZING, CONF_GLAZING_G, CONF_NOTIFY, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_GAINS_ENTITY, CONF_LOSS_EVENTS, CONF_HIST_OUT_EXTRA, CONF_HEAT_POWER, CONF_HIST_EXTRA, CONF_UA_PRIOR, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, CONF_TARIFF, CONF_WEATHER, DEFAULTS, DOMAIN, MANUAL_DEFAULTS, SCHED_LEARN, SCHED_TYPED, TARIFF_MANUAL, TARIFF_SERIES)
+                    CONF_AUTO_LOCK, CONF_GLAZING, CONF_GLAZING_G, CONF_DESIGN_JSON, CONF_NOTIFY, CONF_BER_HLI, CONF_FLOOR_AREA, CONF_GAINS, CONF_GAINS_ENTITY, CONF_LOSS_EVENTS, CONF_HIST_OUT_EXTRA, CONF_HEAT_POWER, CONF_HIST_EXTRA, CONF_UA_PRIOR, CONF_SCHED_MODE, CONF_SCHED_TEXT, CONF_SETPOINT, CONF_TARIFF, CONF_WEATHER, DEFAULTS, DOMAIN, MANUAL_DEFAULTS, SCHED_LEARN, SCHED_TYPED, TARIFF_MANUAL, TARIFF_SERIES)
 
 HOUR_KEYS = ("m_night_start_h", "m_night_end_h", "m_peak_start_h", "m_peak_end_h")
 
@@ -75,6 +75,11 @@ def _house_schema(cur: dict) -> vol.Schema:
     })
 
 
+def _design_schema(cur: dict) -> vol.Schema:
+    return vol.Schema({vol.Optional(CONF_DESIGN_JSON, description={"suggested_value": cur.get(CONF_DESIGN_JSON, "")}):
+                       selector.TextSelector(selector.TextSelectorConfig(multiline=True))})
+
+
 class ForesightConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -95,7 +100,7 @@ class ForesightOptionsFlow(OptionsFlow):
         return {**self.config_entry.data, **self.config_entry.options}
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["sensors", "rates", "schedule", "house"])
+        return self.async_show_menu(step_id="init", menu_options=["sensors", "rates", "schedule", "house", "design"])
 
     async def async_step_sensors(self, user_input=None):
         if user_input is not None:
@@ -136,4 +141,18 @@ class ForesightOptionsFlow(OptionsFlow):
                                             errors={"base": "bad_gains"}, description_placeholders={"error": str(ex)})
             return self.async_create_entry(data={**self.config_entry.options, **user_input})
         return self.async_show_form(step_id="house", data_schema=_house_schema(self._cur()),
+                                    description_placeholders={"error": ""})
+
+    async def async_step_design(self, user_input=None):
+        if user_input is not None:
+            from . import design_curve
+            txt = (user_input.get(CONF_DESIGN_JSON) or "").strip()
+            if txt:
+                try:
+                    design_curve.parse_json(txt)
+                except design_curve.DesignDataError as ex:
+                    return self.async_show_form(step_id="design", data_schema=_design_schema({**self._cur(), **user_input}),
+                                                errors={"base": "bad_design"}, description_placeholders={"error": str(ex)})
+            return self.async_create_entry(data={**self.config_entry.options, CONF_DESIGN_JSON: txt})
+        return self.async_show_form(step_id="design", data_schema=_design_schema(self._cur()),
                                     description_placeholders={"error": ""})

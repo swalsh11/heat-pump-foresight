@@ -295,7 +295,16 @@ class ForesightCoordinator(DataUpdateCoordinator[dict]):
         forecast = await self._forecast()
         if getattr(self, "_design_path", None) is None:
             self._design_path = self.hass.config.path("heat_pump_foresight", "ecodesign.json")
-            self.design_status = await self.hass.async_add_executor_job(design_curve.load_user_file, self._design_path)
+            txt = (self.cfg.get("design_json") or "").strip()
+            if txt:
+                try:
+                    c = design_curve.set_active(design_curve.parse_json(txt))
+                    self.design_status = f"user file: {c.name} (from Configure > Design data)"
+                except design_curve.DesignDataError as ex:
+                    design_curve.set_active(None)
+                    self.design_status = f"built-in (ignored Configure > Design data: {ex})"
+            else:
+                self.design_status = await self.hass.async_add_executor_job(design_curve.load_user_file, self._design_path)
             _LOGGER.info("design curve: %s", self.design_status)
         if not self._sched_loaded:
             await self._load_schedule()

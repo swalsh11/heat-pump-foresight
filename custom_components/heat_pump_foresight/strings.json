@@ -28,7 +28,8 @@
           "sensors": "Sensors",
           "rates": "Electricity rates",
           "schedule": "Setpoint schedule",
-          "house": "House (BER and internal gains)"
+          "house": "House (BER and internal gains)",
+          "design": "Design data (manufacturer curve)"
         }
       },
       "sensors": {
@@ -89,11 +90,19 @@
           "loss_events": "Dated changes to the house for the heat-loss before/after comparison (one per line: YYYY-MM-DD label)",
           "history_outdoor_extra": "Older outdoor-sensor statistic ids for the heat-loss history (comma separated, optional)"
         }
+      },
+      "design": {
+        "title": "Design data (manufacturer curve)",
+        "description": "Optional. Paste your heat pump's EN 14825 / EU 811/2013 ecodesign data as JSON (Pdh kW and COP at -7, +2, +7, +12 C for 35 C and 55 C flow; template: tools/ecodesign_template.py in the repo). Leave blank to use the built-in EBLA06E3V3 data or a file at <config>/heat_pump_foresight/ecodesign.json. A valid entry switches the planner to the manufacturer curve. Reload the integration to apply.",
+        "data": {
+          "design_json": "Ecodesign JSON"
+        }
       }
     },
     "error": {
       "bad_schedule": "Could not read the typed schedule: {error}",
-      "bad_gains": "Could not read the gains: {error}"
+      "bad_gains": "Could not read the gains: {error}",
+      "bad_design": "Could not read the design data: {error}"
     }
   },
   "selector": {

@@ -284,3 +284,14 @@ def test_user_design_file():
     assert dc.min_output_kw(8.0) > 6.0                   # doubled capacities took effect
     open(f, "w").write("{nope")
     assert "ignored" in dc.load_user_file(f) and dc.active() is dc.BUILTIN
+
+
+def test_design_json_text():
+    import design_curve as dc
+    txt = open(pathlib.Path(__file__).resolve().parents[1] / "docs" / "data" / "ebla06e3v3_ecodesign.json").read()
+    assert dc.parse_json(txt).max_kw > 6
+    try:
+        dc.parse_json("{bad")
+        assert False
+    except dc.DesignDataError:
+        pass
