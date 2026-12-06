@@ -4,7 +4,24 @@
 
 Daikin Altherma (inverter, weather-compensated, room-thermostat feedback), emoncms heat meter + Home Assistant history,
 mild-weather window 1 Oct - 21 Nov 2026 (outdoor mostly 6-12 C). "Run" = compressor power above 500 W with hot water excluded;
-"short" = 5 minutes or less. One house, one winter's start: treat as a worked example, not a benchmark.
+"short" = 5 minutes or less (see the 6 Dec correction below on the 500 W threshold). One house, one winter's start: treat as a worked example, not a benchmark.
+
+> **Correction (6 Dec 2026): the 500 W run threshold was wrong for mild weather.** At low outdoor temperatures the compressor modulates down to
+> 300-700 W (43% of heated samples were under 500 W), so a 500 W threshold split continuous low-modulation runs into many fake short runs.
+> With "on" = above 200 W (idle draw is under 40 W for 90% of samples) the picture changes: the run counts and short-run shares below,
+> and findings 1-3 in particular, overstate short cycling at 8-14 C. Treat their *direction* as unconfirmed until redone at 200 W.
+> Corrected comparison, same outdoor bins (space heating, 200 W threshold):
+>
+> | Outdoor | Before setbacks (to 7 Nov): starts/24 h, share <=5 min | Latest settings (from 21 Nov): starts/24 h, share <=5 min |
+> |---|---|---|
+> | 4-6 C | 5.4, 0% | 2.2, 0% |
+> | 6-8 C | 4.7, 0% | 4.8, 0% |
+> | 8-10 C | 22.1, 33% | 4.4, 0% |
+> | 10-12 C | 26.3, 56% | 7.1, 22% |
+> | 12-14 C | n/a | 14.3, 44% |
+>
+> So the latest settings (curve 48 @ -10 C / 25 @ +20 C) hold mild-weather runs long (mean 90-140 min between 6 and 12 C); short cycling returns above about 12 C.
+> The 3-hour block table and the setback findings need the same re-run. Method note: pick the threshold from your own data (see below).
 
 ## What happened
 
@@ -50,3 +67,19 @@ Starts per day by 3-hour block (space heating only):
 - Madoka offset = `flow_setpoint - curve(outdoor)`, with the curve parameters in force at each timestamp. Clamp outdoor to the curve's end points.
 - Compare like-for-like outdoor-temperature bins, never raw daily totals (mild days cycle more whatever the settings).
 - Keep a dated change log: the cause of a change in cycling is only recoverable if the date of each change is.
+
+## Heat loss: measured against the BER (Dec 2026)
+
+A house-level cross-check of the assessed heat loss, using the heat meter (space-heating heat only, hot water excluded), Home Assistant outdoor
+temperature and room temperatures, one daily balance per day: `UA = (heat to space + useful gains) / ((indoor - outdoor) x 24 h)`.
+
+- **Measured UA about 170 W/K** (11 days from 22 Nov to 5 Dec with 10 K or more indoor-outdoor difference; 164-175 depending on which room sensor is
+  used, plausible range 155-180 W/K). The BER-implied figure for the same house is **256 W/K**, so the measured loss is about two thirds of the assessed one.
+- **Where the BER overstates, from the construction documents** (unverified by a calculation inside the BER workbook, which cannot be recalculated outside Excel):
+  1. *Floor, about 15 W/K.* The assessed slab U-value (0.64 W/m2K) is what the ISO 13370 method gives for an **uninsulated** slab of this size; the house has 25 mm EPS under the slab, which gives about 0.44. The value was a typed-in number, not calculated from the insulation.
+  2. *Thermal bridging, up to about 25 W/K.* The assessment uses the default y = 0.15 (about 51 W/K over about 340 m2 of envelope). The measured total only leaves room for ventilation if y is nearer 0.08-0.10. The slab-edge junction (about 6 W/K at a default 0.16 W/mK over about 38 m) is part of that.
+  3. *Ventilation and infiltration, the remainder.* The BER leaves about 75 W/K for it after fabric and bridging; the measured balance leaves 20-30 W/K.
+- **Wall check.** The documented build-up (render, 100 mm block, 75 mm bead-filled cavity, 100 mm block, 25 mm insulation, 16 mm plasterboard) calculates to U of about 0.29, in line with the assessed 0.30, so the walls are not the discrepancy.
+- **Useful gains used: about 840 W** (appliances and people from the useful-gains sensor, minus a server that lives in an outbuilding, plus about 65 W of hot-water-cylinder standing loss in the hot press, measured from overnight tank cooling). A +-150 W error in gains moves UA by about +-9 W/K; December solar gain (about 100-150 W average, not included) would lower it by about 10 W/K.
+- **Biggest remaining uncertainties:** only two room sensors, both on the ground floor (living room about 21.0 C, hall about 20.2 C), so the whole-house mean is a guess (upstairs cooler would raise UA by 5-10 W/K); the heat meter's flow reading is validated against the manufacturer curve only to about +-10%; one week-long cold spell is missing (no days below 4 C with enough data).
+- Tools: `fabric_ua.py` (fabric by element, slab per ISO 13370, bridging scenarios) in [heat-pump-cycling](https://github.com/swalsh11/heat-pump-cycling); the foresight heat-loss sensor gives the same quantity continuously (about 205 +- 57 W/K over a year, 186 over the last 90 days, before the gains corrections above).
