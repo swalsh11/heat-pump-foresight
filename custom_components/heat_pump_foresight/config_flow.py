@@ -56,22 +56,24 @@ def _schedule_schema(cur: dict) -> vol.Schema:
 
 
 def _house_schema(cur: dict) -> vol.Schema:
+    """Essentials first, advanced last (labels in strings.json carry an 'Advanced' prefix)."""
+    def sv(key, **extra):
+        return {"description": {"suggested_value": cur.get(key, "")}, **extra}
+    ent_sv = {"description": {"suggested_value": cur.get(CONF_GAINS_ENTITY)}} if cur.get(CONF_GAINS_ENTITY) else {}
     return vol.Schema({
         vol.Required(CONF_BER_HLI, default=float(cur.get(CONF_BER_HLI, DEFAULTS[CONF_BER_HLI]))): _num(0, 10),
         vol.Required(CONF_FLOOR_AREA, default=float(cur.get(CONF_FLOOR_AREA, DEFAULTS[CONF_FLOOR_AREA]))): _num(10, 1000),
-        vol.Optional(CONF_GAINS, description={"suggested_value": cur.get(CONF_GAINS, "")}):
-            selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
-        vol.Optional(CONF_GAINS_ENTITY, **({"description": {"suggested_value": cur.get(CONF_GAINS_ENTITY)}} if cur.get(CONF_GAINS_ENTITY) else {})): _ent("sensor"),
-        vol.Optional(CONF_LOSS_EVENTS, description={"suggested_value": cur.get(CONF_LOSS_EVENTS, "")}): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
         vol.Required(CONF_HEAT_POWER, default=cur.get(CONF_HEAT_POWER, DEFAULTS[CONF_HEAT_POWER])): _ent("sensor"),
-        vol.Required(CONF_UA_PRIOR, default=float(cur.get(CONF_UA_PRIOR, DEFAULTS[CONF_UA_PRIOR]))): _num(20, 1000),
-        vol.Optional(CONF_HIST_OUT_EXTRA, description={"suggested_value": cur.get(CONF_HIST_OUT_EXTRA, "")}): selector.TextSelector(),
-        vol.Optional(CONF_HIST_EXTRA, description={"suggested_value": cur.get(CONF_HIST_EXTRA, "")}): selector.TextSelector(),
-        vol.Optional(CONF_GLAZING, description={"suggested_value": cur.get(CONF_GLAZING, "")}):
-            selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+        vol.Optional(CONF_GLAZING, **sv(CONF_GLAZING)): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
         vol.Required(CONF_GLAZING_G, default=float(cur.get(CONF_GLAZING_G, DEFAULTS[CONF_GLAZING_G]))): _num(0.1, 0.9),
+        vol.Optional(CONF_GAINS, **sv(CONF_GAINS)): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+        vol.Optional(CONF_GAINS_ENTITY, **ent_sv): _ent("sensor"),
+        vol.Optional(CONF_NOTIFY, **sv(CONF_NOTIFY)): selector.TextSelector(),
         vol.Required(CONF_AUTO_LOCK, default=bool(cur.get(CONF_AUTO_LOCK, False))): bool,
-        vol.Optional(CONF_NOTIFY, description={"suggested_value": cur.get(CONF_NOTIFY, "")}): selector.TextSelector(),
+        vol.Required(CONF_UA_PRIOR, default=float(cur.get(CONF_UA_PRIOR, DEFAULTS[CONF_UA_PRIOR]))): _num(20, 1000),
+        vol.Optional(CONF_LOSS_EVENTS, **sv(CONF_LOSS_EVENTS)): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+        vol.Optional(CONF_HIST_OUT_EXTRA, **sv(CONF_HIST_OUT_EXTRA)): selector.TextSelector(),
+        vol.Optional(CONF_HIST_EXTRA, **sv(CONF_HIST_EXTRA)): selector.TextSelector(),
     })
 
 

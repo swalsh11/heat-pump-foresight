@@ -2,17 +2,27 @@
   "config": {
     "step": {
       "user": {
-        "title": "Heat Pump Foresight (shadow mode)",
-        "description": "Choose the sensors the planner reads. It never controls anything in this version. Set your electricity rates afterwards in Configure.",
+        "title": "Heat Pump Foresight",
+        "description": "Foresight reads your sensors and plans the next 24 hours of heating and hot water. It only advises – it never controls anything. Choose the sensors now; add electricity rates afterwards under Configure.",
         "data": {
-          "indoor_entity": "Indoor temperature sensor",
+          "indoor_entity": "Room temperature sensor",
           "outdoor_entity": "Outdoor temperature sensor",
-          "tank_entity": "DHW tank temperature sensor",
-          "weather_entity": "Weather entity (hourly forecast)",
-          "price_entity": "Electricity price series sensor (attribute: series)",
-          "pv_today_entity": "PV forecast today (kWh)",
-          "pv_tomorrow_entity": "PV forecast tomorrow (kWh)",
-          "flow_scale_entity": "Flow-rate calibration helper (optional)"
+          "tank_entity": "Hot water tank temperature sensor",
+          "weather_entity": "Weather forecast entity",
+          "price_entity": "Electricity price series sensor",
+          "pv_today_entity": "Solar forecast – today (kWh)",
+          "pv_tomorrow_entity": "Solar forecast – tomorrow (kWh)",
+          "flow_scale_entity": "Flow-rate correction helper (optional)"
+        },
+        "data_description": {
+          "indoor_entity": "Room temperature the plan tries to keep comfortable (°C).",
+          "outdoor_entity": "Outside air temperature (°C).",
+          "tank_entity": "Hot water cylinder temperature (°C).",
+          "weather_entity": "A weather entity that offers an hourly forecast (e.g. Met Éireann).",
+          "price_entity": "Sensor whose 'series' attribute lists upcoming prices. Only used if Price source is dynamic.",
+          "pv_today_entity": "Solar forecast for today in kWh.",
+          "pv_tomorrow_entity": "Solar forecast for tomorrow in kWh.",
+          "flow_scale_entity": "Leave empty unless you have a number helper that corrects the heat pump's flow-rate reading."
         }
       }
     },
@@ -23,85 +33,132 @@
   "options": {
     "step": {
       "init": {
-        "title": "Heat Pump Foresight",
+        "title": "Heat Pump Foresight settings",
+        "description": "Foresight only advises – it never changes your heat pump. Work down this list the first time; later you will rarely need more than Rates.",
         "menu_options": {
-          "sensors": "Sensors",
-          "rates": "Electricity rates",
-          "schedule": "Setpoint schedule",
-          "house": "House (BER and internal gains)",
-          "design": "Design data (manufacturer curve)"
+          "sensors": "1. Sensors – which entities it reads",
+          "rates": "2. Electricity rates – what you pay",
+          "schedule": "3. Room setpoint schedule",
+          "house": "4. Your house – size, windows, gains",
+          "design": "5. Manufacturer data (optional)"
+        },
+        "menu_option_descriptions": {
+          "sensors": "Room, outdoor and tank temperatures, weather, prices and solar forecast.",
+          "rates": "Day, peak and night prices, so the plan can shift heating to cheap hours.",
+          "schedule": "Your normal setback times, learned or typed.",
+          "house": "BER figure, floor area, windows and free heat from appliances and people.",
+          "design": "Paste your heat pump's ecodesign figures for a better efficiency model."
         }
       },
       "sensors": {
         "title": "Sensors",
         "data": {
-          "indoor_entity": "Indoor temperature sensor",
+          "indoor_entity": "Room temperature sensor",
           "outdoor_entity": "Outdoor temperature sensor",
-          "tank_entity": "DHW tank temperature sensor",
-          "weather_entity": "Weather entity (hourly forecast)",
-          "price_entity": "Electricity price series sensor (attribute: series)",
-          "pv_today_entity": "PV forecast today (kWh)",
-          "pv_tomorrow_entity": "PV forecast tomorrow (kWh)",
-          "flow_scale_entity": "Flow-rate calibration helper (optional)"
+          "tank_entity": "Hot water tank temperature sensor",
+          "weather_entity": "Weather forecast entity",
+          "price_entity": "Electricity price series sensor",
+          "pv_today_entity": "Solar forecast – today (kWh)",
+          "pv_tomorrow_entity": "Solar forecast – tomorrow (kWh)",
+          "flow_scale_entity": "Flow-rate correction helper (optional)"
+        },
+        "description": "Pick the sensors Foresight reads. Defaults suit the reference install – change only the ones that differ.",
+        "data_description": {
+          "indoor_entity": "Room temperature the plan tries to keep comfortable (°C).",
+          "outdoor_entity": "Outside air temperature (°C).",
+          "tank_entity": "Hot water cylinder temperature (°C).",
+          "weather_entity": "A weather entity that offers an hourly forecast (e.g. Met Éireann).",
+          "price_entity": "Sensor whose 'series' attribute lists upcoming prices. Only used if Price source is dynamic.",
+          "pv_today_entity": "Solar forecast for today in kWh.",
+          "pv_tomorrow_entity": "Solar forecast for tomorrow in kWh.",
+          "flow_scale_entity": "Leave empty unless you have a number helper that corrects the heat pump's flow-rate reading."
         }
       },
       "rates": {
         "title": "Electricity rates",
-        "description": "Enter the price you effectively pay per kWh, including VAT and any discount, and allowing for a battery that covers some loads. Space heating and hot water can differ. Hours are local time. Your bill is not changed by this.",
+        "description": "Enter what you effectively pay per kWh in cents, including VAT, discounts and any battery that covers part of the load. Heating and hot water can differ. Your bill is not changed by this.",
         "data": {
-          "tariff_mode": "Price source",
-          "heat_day_c": "Space heating, day rate (c/kWh you effectively pay)",
-          "heat_peak_c": "Space heating, peak rate (c/kWh)",
-          "heat_night_c": "Space heating, night rate (c/kWh)",
-          "dhw_day_c": "Hot water, day rate (c/kWh)",
-          "dhw_peak_c": "Hot water, peak rate (c/kWh)",
-          "dhw_night_c": "Hot water, night rate (c/kWh)",
-          "export_c": "Export rate (c/kWh)",
-          "m_night_start_h": "Night starts (hour, local)",
-          "m_night_end_h": "Night ends (hour, local)",
-          "m_peak_start_h": "Peak starts (hour, local)",
-          "m_peak_end_h": "Peak ends (hour, local)"
+          "tariff_mode": "Where do prices come from?",
+          "heat_day_c": "Space heating – day (c/kWh)",
+          "heat_peak_c": "Space heating – peak (c/kWh)",
+          "heat_night_c": "Space heating – night (c/kWh)",
+          "dhw_day_c": "Hot water – day (c/kWh)",
+          "dhw_peak_c": "Hot water – peak (c/kWh)",
+          "dhw_night_c": "Hot water – night (c/kWh)",
+          "export_c": "Export – what you are paid (c/kWh)",
+          "m_night_start_h": "Night rate starts at (hour 0–23)",
+          "m_night_end_h": "Night rate ends at (hour 0–23)",
+          "m_peak_start_h": "Peak rate starts at (hour 0–23)",
+          "m_peak_end_h": "Peak rate ends at (hour 0–23)"
+        },
+        "data_description": {
+          "tariff_mode": "'Enter prices here' uses the numbers below. 'Dynamic' reads the price series sensor and ignores them.",
+          "m_night_start_h": "Local clock hours. Night may cross midnight, e.g. 23 to 8.",
+          "m_peak_start_h": "Local clock hours, e.g. 17 to 19."
         }
       },
       "schedule": {
         "title": "Setpoint schedule",
-        "description": "Foresight plans around the heat pump's own schedule (setbacks) instead of a flat setpoint. Choose 'Learn it' to learn it from the room setpoint entity over a week or two, or 'Type it in' and give one line per change, 'HH:MM temperature', same every day; each line holds until the next. {error}",
+        "description": "Foresight plans around your heat pump's own setbacks instead of a flat setpoint. {error}",
         "data": {
-          "schedule_mode": "Where the room-setpoint schedule comes from",
-          "setpoint_entity": "Room setpoint entity (the heat pump's current room setpoint)",
-          "schedule_text": "Typed schedule (one line per change, e.g. 05:00 21)"
+          "schedule_mode": "How should it know your schedule?",
+          "setpoint_entity": "Room setpoint entity",
+          "schedule_text": "Typed schedule"
+        },
+        "data_description": {
+          "schedule_mode": "'Learn' watches the setpoint entity for a week or two. 'Type it in' uses the lines below.",
+          "setpoint_entity": "The heat pump's current target room temperature.",
+          "schedule_text": "Only used when typing. One line per change as 'HH:MM temperature', same every day, e.g. 05:00 21. Each line holds until the next."
         }
       },
       "house": {
         "title": "House",
-        "description": "Reference BER/DEAP figures and the useful internal gains (appliances and people). Gains are 24 comma-separated watts by local hour (00 to 23); blank means a flat 650 W. The model's fitted heat loss is shown next to the BER figure on the status sensor. {error} The heat-loss estimator learns the loss curve from your statistics once a day.",
+        "description": "Used to model how fast your house loses heat. The BER figure and floor area are enough to start; everything else refines it. {error}",
         "data": {
-          "ber_hli": "BER heat loss indicator (W/K per m2)",
-          "floor_area_m2": "Floor area (m2)",
-          "internal_gains_w": "Useful internal gains, 24 values in W by local hour",
-          "heat_power_entity": "Heat delivered to the home (W; needs long-term statistics)",
-          "ua_prior_w_per_k": "Heat-loss starting assumption (W/K)",
-          "glazing": "Glazing by direction (one line per group: bearing area_m2 [shading 0-1]; bearing = the way the window faces, west = 270)",
-          "glazing_g": "Window solar transmittance (g-value, 0.38 = triple glazed)",
-          "auto_lock_learning": "Lock the learned calibration automatically once converged",
-          "notify_service": "Notify service for learning events (optional, e.g. notify.mobile_app_phone)",
-          "history_indoor_extra": "Older room-sensor statistic ids for the heat-loss history (comma separated, optional)",
-          "gains_entity": "Useful-gains sensor with profile_w_by_hour (optional; overrides the typed profile)",
-          "loss_events": "Dated changes to the house for the heat-loss before/after comparison (one per line: YYYY-MM-DD label)",
-          "history_outdoor_extra": "Older outdoor-sensor statistic ids for the heat-loss history (comma separated, optional)"
+          "ber_hli": "BER heat loss indicator (W/K per m²)",
+          "floor_area_m2": "Floor area (m²)",
+          "heat_power_entity": "Heat delivered to the home (W)",
+          "glazing": "Windows by direction",
+          "glazing_g": "Window solar transmittance (g-value)",
+          "internal_gains_w": "Free heat by hour of day (W)",
+          "gains_entity": "Free-heat sensor (optional)",
+          "notify_service": "Notify service for learning alerts (optional)",
+          "auto_lock_learning": "Freeze learning automatically once it settles",
+          "ua_prior_w_per_k": "Advanced – starting heat-loss guess (W/K)",
+          "loss_events": "Advanced – dated changes to the house",
+          "history_outdoor_extra": "Advanced – older outdoor sensor history",
+          "history_indoor_extra": "Advanced – older room sensor history"
+        },
+        "data_description": {
+          "ber_hli": "From your BER cert. Compared with the measured figure on the status sensor.",
+          "floor_area_m2": "Total heated floor area.",
+          "heat_power_entity": "A heat-meter power sensor with long-term statistics. Used to learn the real heat loss each day.",
+          "glazing": "One line per group: 'bearing area_m2 [shading 0-1]'. Bearing is the way the window faces (north 0, east 90, south 180, west 270). Blank = split east and west.",
+          "glazing_g": "0.38 suits triple glazing.",
+          "internal_gains_w": "24 comma-separated watts for hours 00 to 23 (appliances and people). Blank = flat 650 W. Ignored if a free-heat sensor is set.",
+          "gains_entity": "A sensor with a 'profile_w_by_hour' attribute, such as Useful Gains. Overrides the typed profile.",
+          "notify_service": "e.g. notify.mobile_app_phone. Told when learning settles or drifts.",
+          "auto_lock_learning": "Off is safer while you are still checking results.",
+          "ua_prior_w_per_k": "Only matters in the first weeks, before measured data takes over.",
+          "loss_events": "One per line: 'YYYY-MM-DD label', e.g. 2025-01-01 MVHR fitted. Used for before/after comparisons.",
+          "history_outdoor_extra": "Comma-separated statistic ids of retired sensors, to extend the history.",
+          "history_indoor_extra": "Comma-separated statistic ids of retired room sensors, to extend the history."
         }
       },
       "design": {
         "title": "Design data (manufacturer curve)",
-        "description": "Optional. Paste your heat pump's EN 14825 / EU 811/2013 ecodesign data as JSON (Pdh kW and COP at -7, +2, +7, +12 C for 35 C and 55 C flow; template: tools/ecodesign_template.py in the repo). Leave blank to use the built-in EBLA06E3V3 data or a file at <config>/heat_pump_foresight/ecodesign.json. A valid entry switches the planner to the manufacturer curve. Reload the integration to apply.",
+        "description": "Optional. Paste your heat pump's ecodesign data (EN 14825 / EU 811/2013) as JSON: heating power and COP at -7, +2, +7 and +12 °C outdoors, for 35 °C and 55 °C flow. Template: tools/ecodesign_template.py. Leave blank to use the built-in EBLA06E3V3 data. A valid entry switches the plan to the manufacturer curve – reload the integration to apply. {error}",
         "data": {
           "design_json": "Ecodesign JSON"
+        },
+        "data_description": {
+          "design_json": "JSON from the template tool. Blank keeps the built-in data."
         }
       }
     },
     "error": {
       "bad_schedule": "Could not read the typed schedule: {error}",
-      "bad_gains": "Could not read the gains: {error}",
+      "bad_gains": "Could not read the house details: {error}",
       "bad_design": "Could not read the design data: {error}"
     }
   },
@@ -109,7 +166,7 @@
     "tariff_mode": {
       "options": {
         "manual": "Enter prices here",
-        "price_series": "Dynamic price series sensor"
+        "price_series": "Dynamic – read the price series sensor"
       }
     },
     "schedule_mode": {
