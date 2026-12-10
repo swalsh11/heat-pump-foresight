@@ -178,3 +178,9 @@ Validate the template math offline: `python3 tests/test_calibration_templates.py
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Dashboard
+
+`lovelace/smart_control_view.yaml` is a plain-English status page (is it behaving, what is the plan, can I trust it).
+Install with `python3 tools/dashboard.py deploy` (needs `HA_URL`, `HA_TOKEN`; backs up the dashboard first) and
+verify with `python3 tools/dashboard.py check --live`. Needs the mini-graph-card frontend resource.

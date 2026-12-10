@@ -1,0 +1,80 @@
+# Smart Control view for Heat Pump Foresight + Guardian.
+# Install: python3 tools/dashboard.py deploy   (or paste under a dashboard's views: in "Edit in YAML").
+# Needs mini-graph-card (HACS/Marketplace). Entity ids are the integration defaults.
+title: Smart Control
+path: smart-control
+icon: mdi:brain
+type: sections
+max_columns: 3
+sections:
+- type: grid
+  cards:
+  - type: heading
+    heading: Is it behaving?
+    icon: mdi:heart-pulse
+  - type: markdown
+    content: |-
+      {% set g='sensor.anti_short_cycle_guardian' %}{% set n=states(g)|int(0) %}{% set lim=state_attr(g,'short_run_threshold')|int(4) %}{% set dry=state_attr(g,'dry_run') %}{% set hrs=state_attr(g,'rolling_window_hours')|float(3) %}
+      {% if n==0 %}## ✅ Running smoothly{% elif n<lim %}## 🟢 Mostly fine{% else %}## 🔴 Short-cycling{% endif %}
+      **{{ n }} short run{{ '' if n==1 else 's' }}** in the last {{ hrs|round(0)|int }} h. Guardian acts at {{ lim }}.
+
+      {% if dry %}Guardian is **watching only**. It is not changing anything on the heat pump.{% else %}Guardian is **active** and may nudge the offset.{% endif %}
+      Last change made: {{ state_attr(g,'last_adjustment') }}.
+  - type: custom:mini-graph-card
+    name: Short runs, last 7 days
+    entities:
+    - entity: sensor.anti_short_cycle_guardian
+      name: Short runs
+    hours_to_show: 168
+    points_per_hour: 0.5
+    line_width: 2
+    show:
+      labels: true
+      extrema: true
+- type: grid
+  cards:
+  - type: heading
+    heading: What it plans to do
+    icon: mdi:calendar-clock
+  - type: markdown
+    content: |-
+      {% set s='sensor.hpf_shadow_status' %}{% set ch=state_attr('sensor.hpf_shadow_setpoint','changes') or [] %}{% set sv=state_attr(s,'saving_c_vs_baseline') %}
+      {% if states(s)!='ok' %}## ⚠️ Foresight not ready ({{ states(s) }}){% else %}## 🗓️ Next 24 hours{% endif %}
+      Room **{{ state_attr(s,'ti_now')|float(0)|round(1) }} °C** · hot water tank **{{ state_attr(s,'tank_now')|float(0)|round(0)|int }} °C**
+
+      **Plan saves about {{ sv|float(0)|round(0)|int }} c** against your current schedule ({{ state_attr(s,'saving_like_for_like_c')|float(0)|round(0)|int }} c with the room held at the same average temperature).
+
+      🌡️ **Room setpoint**
+      {% for c in ch %}- {{ as_timestamp(c[0])|timestamp_custom('%H:%M') }} → {{ c[1]|round(1) }} °C
+      {% endfor %}
+      🚿 **Hot water heating starts**
+      {% for t in state_attr('sensor.hpf_shadow_dhw','starts') %}- {{ as_timestamp(t)|timestamp_custom('%H:%M') }}
+      {% endfor %}
+      *Advice only. Foresight does not control the heat pump.*
+  - type: markdown
+    content: '{% set x=state_attr(''sensor.hpf_shadow_tariff_compare'',''saving_c'')|float(0) %}**Tariff check:** a dynamic-price tariff would cost about **{{ x|abs|round(0)|int }} c {{ ''less'' if x>0
+      else ''more'' }}** than your fixed plan for this plan''s next 24 h.'
+- type: grid
+  cards:
+  - type: heading
+    heading: How reliable is it?
+    icon: mdi:target
+  - type: markdown
+    content: |-
+      {% set a='sensor.hpf_shadow_accuracy' %}{% set l='sensor.hpf_shadow_learning' %}{% set e=state_attr(a,'rmse_1h')|float(0) %}{% set h='sensor.hpf_shadow_heat_loss' %}
+      ## 🎯 Can I trust it?
+      Room-temperature forecast is typically within **±{{ e|round(1) }} °C** over the next hour and **±{{ state_attr(a,'rmse_24h')|float(0)|round(1) }} °C** over a day.
+      {% if e<0.3 %}That is good.{% elif e<0.5 %}That is usable.{% else %}That is still rough.{% endif %}
+
+      Learning: **{{ states(l) }}**{% if states(l)=='learning' %} – still adjusting its corrections{% elif states(l)=='converged' %} – settled, ready to freeze{% elif states(l) in ['diverging','diverged'] %} – drifting, needs a look{% endif %} ({{ state_attr(l,'samples') }} samples).
+      House heat loss measured at **{{ state_attr(h,'ua_w_per_k')|float(0)|round(0)|int }} W/K** (BER estimate {{ state_attr('sensor.hpf_shadow_status','ber_ua_w_per_k')|float(0)|round(0)|int }}).
+  - type: entities
+    title: Learning switches
+    show_header_toggle: false
+    entities:
+    - entity: select.hpf_learning_mode
+      name: 'Foresight: keep learning / freeze'
+    - entity: select.anti_short_cycle_learning_mode
+      name: 'Guardian: keep learning / freeze'
+  - type: markdown
+    content: '**Settings:** open the **Tuning** tab for Guardian limits. Foresight rates, schedule and house data are in *Settings → Devices & services → Heat Pump Foresight → Configure*.'
